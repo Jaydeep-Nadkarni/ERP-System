@@ -241,7 +241,8 @@ async function main() {
     const date = day.toDate();
     const dow = day.day();
     // new POs: ~2 per week
-    if (rand() < 0.2 && !day.isAfter(TODAY.subtract(2, 'day'))) await createDemoPO(date, int(0, customers.length - 1));
+    const poRate = day.isAfter(TODAY.subtract(24, 'day')) ? 0.75 : 0.24;
+    if (rand() < poRate && !day.isAfter(TODAY.subtract(1, 'day'))) await createDemoPO(date, int(0, customers.length - 1));
     if (dow === 0) continue; // Sunday holiday
 
     // purchases: replenish below 1.3 × min (stop for a few materials in the last 12 days → low-stock alerts)
@@ -290,7 +291,7 @@ async function main() {
       }
       // production against open PO lines (yield ~ 58–64% of liquid metal = good casting weight + RR)
       let castWeight = chargeKg * 0.96 * between(0.58, 0.64);
-      const open = (await po.listLines({ open: 'true' })).filter((l) => l.pendingProductionQty > 0 && l.lineState === 'ACTIVE' && l.poState === 'ACTIVE' && new Date(l.poDate) <= date && l.poLineId !== exampleLineId)
+      const open = (await po.listLines({ open: 'true' })).filter((l) => l.pendingProductionQty > 0 && l.lineState === 'ACTIVE' && l.poState === 'ACTIVE' && dayjs.utc(l.poDate).add(3, 'day').toDate() <= date && l.poLineId !== exampleLineId)
         .sort((a, b) => new Date(a.committedDate) - new Date(b.committedDate));
       const targets = open.slice(0, int(3, 5));
       if (day.diff(START, 'day') >= 22 && day.diff(START, 'day') <= 75) {

@@ -44,6 +44,12 @@ function createApp() {
   const v1 = express.Router();
   v1.use('/auth', require('./routes/auth'));
   v1.use(authenticate); // everything below requires a valid session
+  v1.get('/meta', async (_req, res, next) => {
+    try {
+      const settings = require('./services/settingsService');
+      res.json({ demoData: !!(await settings.get('system.demoData')), companyName: await settings.get('company.name'), version: require('../package.json').version });
+    } catch (e) { next(e); }
+  });
   v1.use('/resources', require('./routes/resources'));
   v1.use('/lookups', require('./routes/lookups'));
   v1.use('/inventory', require('./routes/inventory'));

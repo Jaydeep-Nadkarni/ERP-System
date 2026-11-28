@@ -467,6 +467,8 @@ async function openLinesForPicker({ customerId, itemId, search, forProduction } 
   return rows
     .filter((r) => r.lineState === 'ACTIVE' && r.poState === 'ACTIVE')
     .filter((r) => (forProduction ? r.pendingProductionQty > 0 : r.pendingCustomerQty > 0))
+    // most urgent first: earliest committed date, then oldest PO
+    .sort((a, b) => String(a.committedDate || '9999').localeCompare(String(b.committedDate || '9999')) || String(a.poDate).localeCompare(String(b.poDate)))
     .slice(0, 200)
     .map((r) => ({
       id: r.poLineId, label: `${r.poNumber} · ${r.itemName}`, poNumber: r.poNumber, itemName: r.itemName, customerName: r.customerName,

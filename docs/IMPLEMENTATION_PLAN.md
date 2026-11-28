@@ -1,6 +1,6 @@
 # Implementation Plan
 
-Status legend: ✅ done · 🟡 partial (see notes) · ⏳ planned
+Status legend: ✅ built and verified · 🟡 built, partly verified (see notes) · ⏳ planned
 
 | Phase | Scope | Status |
 |-------|-------|--------|
@@ -13,7 +13,7 @@ Status legend: ✅ done · 🟡 partial (see notes) · ⏳ planned
 | 7 | HR (employees, salary structures, attendance) and IT (assets, services, licences, backups, maintenance, logs) | ✅ |
 | 8 | Management, departmental and SQPDCM dashboards, alert engine, Socket.IO notifications | ✅ |
 | 9 | Excel import (sheet pick, mapping, validation, duplicates, preview, commit, rollback), export, Power BI views | ✅ |
-| 10 | Verification, security review, docs | ✅ (see README "Verification") |
+| 10 | Verification, security review, docs | 🟡 API, workflow, import and browser checks done (README → Verification); Docker images for the `full` profile and the backup container not yet built/tested |
 
 ## Phase details and acceptance criteria
 
@@ -60,6 +60,9 @@ Status legend: ✅ done · 🟡 partial (see notes) · ⏳ planned
 * `reporting.*` views + `powerbi_ro` role.
 
 ## Known limitations / next steps
+* Open business questions (BUSINESS_RULES §11) — especially whether RM INWARD *PRICE* is a rate or an amount and whether PO *PRODUCED* is gross or good — must be confirmed before importing the real workbook.
+* No automated test suite in the repo yet (verification scripts were run ad hoc); add API integration tests next.
+* Authentication token is kept in browser storage (session or, with “keep me signed in”, local storage); moving to an httpOnly cookie would further reduce XSS exposure.
 * Email delivery channel is designed (notification channel interface) but not enabled.
 * Machine capacity utilisation needs capacity data entered in Machine master.
 * Labour cost per kg is an estimate until real attendance is captured.

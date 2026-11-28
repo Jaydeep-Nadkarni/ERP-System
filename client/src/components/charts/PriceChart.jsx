@@ -116,9 +116,9 @@ export function PriceChart({ data, range, onRange, height = 340 }) {
                 {st.weightedAverage && <ReferenceLine y={st.weightedAverage} stroke="var(--chart-axis)" strokeDasharray="4 4" label={{ value: `Avg ₹${num(st.weightedAverage, 2)}`, position: 'insideTopLeft', fontSize: 10, fill: 'var(--chart-axis)' }} />}
                 {mode === 'line' ? (
                   <>
-                    <Area type="monotone" dataKey="rate" name="Rate" stroke={color} strokeWidth={2} fill="url(#priceFill)" dot={series.length < 40 ? { r: 2.5, fill: color, strokeWidth: 0 } : false} activeDot={{ r: 5, stroke: 'white', strokeWidth: 2 }} />
-                    {showSma && <Line type="monotone" dataKey="sma3" name="SMA 3" stroke="var(--chart-1)" strokeWidth={1.5} dot={false} connectNulls />}
-                    {showSma && <Line type="monotone" dataKey="sma5" name="SMA 5" stroke="var(--chart-4)" strokeWidth={1.5} dot={false} strokeDasharray="5 3" connectNulls />}
+                    <Area type="linear" dataKey="rate" name="Rate" stroke={color} strokeWidth={2} fill="url(#priceFill)" dot={series.length < 40 ? { r: 2.5, fill: color, strokeWidth: 0 } : false} activeDot={{ r: 5, stroke: 'white', strokeWidth: 2 }} />
+                    {showSma && <Line type="linear" dataKey="sma3" name="SMA 3" stroke="var(--chart-1)" strokeWidth={1.5} dot={false} connectNulls />}
+                    {showSma && <Line type="linear" dataKey="sma5" name="SMA 5" stroke="var(--chart-4)" strokeWidth={1.5} dot={false} strokeDasharray="5 3" connectNulls />}
                   </>
                 ) : (
                   <Bar dataKey={(d) => [d.low, d.high]} name="Range" isAnimationActive={false}

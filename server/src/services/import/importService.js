@@ -297,6 +297,15 @@ async function validateBusiness(targetKey, rec, options, L, seen) {
         const exists = await prisma.materialInward.findFirst({ where: { materialId: m.id, inwardDate: v.date, qty: v.qty, billNo: v.billNo || null, status: 'ACTIVE' } });
         if (exists) { rec.status = 'DUPLICATE'; rec.messages.push(`Same inward already recorded (${exists.inwardNo})`); }
       }
+      if (m && !m.pending && rec.calc.kind === 'OPENING') {
+        // an opening entry for the same material/date/qty that has not been reversed
+        const exists = await prisma.inventoryTransaction.findFirst({ where: { materialId: m.id, type: 'OPENING', txnDate: v.date, qty: v.qty, reversedBy: null } });
+        if (exists) { rec.status = 'DUPLICATE'; rec.messages.push('Same opening balance already recorded'); }
+      }
+      if (m && !m.pending && rec.calc.kind === 'ADJUSTMENT') {
+        const exists = await prisma.stockAdjustment.findFirst({ where: { materialId: m.id, adjustmentDate: v.date, qty: v.qty, status: 'APPROVED' } });
+        if (exists) { rec.status = 'DUPLICATE'; rec.messages.push('Same stock adjustment already recorded'); }
+      }
       return;
     }
     case 'rm-used': {
@@ -318,7 +327,7 @@ async function validateBusiness(targetKey, rec, options, L, seen) {
       const m = needRef(rec, L.materials, v.material, 'Material', options, 'material');
       if (dupKey(nameKey(v.material))) return;
       if (m && !m.pending) {
-        const exists = await prisma.inventoryTransaction.findFirst({ where: { materialId: m.id, type: 'OPENING', txnDate: new Date(options.openingDate) } });
+        const exists = await prisma.inventoryTransaction.findFirst({ where: { materialId: m.id, type: 'OPENING', txnDate: new Date(options.openingDate), reversedBy: null } });
         if (exists) { rec.status = 'DUPLICATE'; rec.messages.push('Opening balance already recorded for this date'); }
         if (options.updateMinStock && v.minStock !== null && m.minStock !== null && !D(m.minStock).eq(v.minStock)) rec.messages.push(`Minimum stock will change ${num(m.minStock)} → ${num(v.minStock)}`);
       }

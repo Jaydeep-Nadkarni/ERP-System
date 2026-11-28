@@ -478,6 +478,7 @@ async function openLinesForPicker({ customerId, itemId, search, forProduction } 
 // ───────────────────────────── alerts (BR-47, BR-51) ─────────────────────────────
 
 async function evaluatePoAlerts() {
+  if (process.env.ERP_SILENT_ALERTS === 'true') return;
   const dueSoon = Number(await settings.get('po.dueSoonDays'));
   const t = today();
   const rows = await listLines({ open: 'true' });

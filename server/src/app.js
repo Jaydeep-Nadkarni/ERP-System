@@ -1,0 +1,68 @@
+'use strict';
+const express = require('express');
+const helmet = require('helmet');
+const cors = require('cors');
+const compression = require('compression');
+const rateLimit = require('express-rate-limit');
+const pinoHttp = require('pino-http');
+const env = require('./config/env');
+const logger = require('./config/logger');
+const { prisma } = require('./config/prisma');
+const { authenticate } = require('./middleware/auth');
+const { errorHandler, notFoundHandler } = require('./middleware/errorHandler');
+const { jsonSerializer } = require('./utils/serialize');
+const { hr, it } = require('./routes/hrIt');
+const { alertRouter, notificationRouter } = require('./routes/alerts');
+
+function createApp() {
+  const app = express();
+  app.disable('x-powered-by');
+  app.set('trust proxy', 1); // behind Nginx in production
+
+  app.use(helmet({ crossOriginResourcePolicy: { policy: 'same-site' } }));
+  app.use(cors({ origin: env.corsOrigins, credentials: true }));
+  app.use(compression());
+  app.use(express.json({ limit: '5mb' }));
+  app.use(pinoHttp({
+    logger,
+    autoLogging: { ignore: (req) => req.url === '/api/health' },
+    customLogLevel: (_req, res, err) => (err || res.statusCode >= 500 ? 'error' : res.statusCode >= 400 ? 'warn' : 'info'),
+    serializers: { req: (req) => ({ method: req.method, url: req.url }), res: (res) => ({ statusCode: res.statusCode }) },
+  }));
+  app.use('/api', rateLimit({ windowMs: 60 * 1000, limit: 600, standardHeaders: 'draft-7', legacyHeaders: false }));
+  app.use(jsonSerializer);
+
+  app.get('/api/health', async (_req, res) => {
+    try {
+      await prisma.$queryRaw`SELECT 1`;
+      res.json({ status: 'ok', db: 'up', time: new Date().toISOString(), environment: env.NODE_ENV });
+    } catch {
+      res.status(503).json({ status: 'degraded', db: 'down' });
+    }
+  });
+
+  const v1 = express.Router();
+  v1.use('/auth', require('./routes/auth'));
+  v1.use(authenticate); // everything below requires a valid session
+  v1.use('/resources', require('./routes/resources'));
+  v1.use('/lookups', require('./routes/lookups'));
+  v1.use('/inventory', require('./routes/inventory'));
+  v1.use('/purchase', require('./routes/purchase'));
+  v1.use('/customer-pos', require('./routes/customerPo'));
+  v1.use('/dispatches', require('./routes/dispatch'));
+  v1.use('/production', require('./routes/production'));
+  v1.use('/hr', hr);
+  v1.use('/it', it);
+  v1.use('/analytics', require('./routes/analytics'));
+  v1.use('/alerts', alertRouter);
+  v1.use('/notifications', notificationRouter);
+  v1.use('/imports', require('./routes/imports'));
+  v1.use('/admin', require('./routes/admin'));
+  app.use('/api/v1', v1);
+
+  app.use('/api', notFoundHandler);
+  app.use(errorHandler);
+  return app;
+}
+
+module.exports = { createApp };

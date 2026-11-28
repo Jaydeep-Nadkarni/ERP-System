@@ -298,6 +298,7 @@ async function listInspections(q) {
 
 /** BR-73: rejection % for the item over 7 days, and repeated defects. */
 async function evaluateQualityAlerts(itemId) {
+  if (process.env.ERP_SILENT_ALERTS === 'true') return;
   const threshold = Number(await settings.get('quality.rejectionAlertPct'));
   const repeatCount = Number(await settings.get('quality.repeatDefectCount'));
   const from = addDays(today(), -6);

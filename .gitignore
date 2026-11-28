@@ -1,0 +1,19 @@
+node_modules/
+dist/
+build/
+coverage/
+.env
+.env.*
+!.env.example
+*.log
+logs/
+uploads/
+backups/
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+# Confidential source workbook — never commit company data
+*.xlsx
+*.xls
+!client/public/templates/*.xlsx

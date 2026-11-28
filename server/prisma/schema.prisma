@@ -1,0 +1,1509 @@
+// Mangesh Alloys ERP — PostgreSQL schema
+// Conventions: snake_case tables/columns, Decimal for every quantity / weight / money value,
+// immutable transaction ledgers (corrections by reversal), soft delete for master data only.
+// Business-rule references (BR-xx) point to docs/BUSINESS_RULES.md.
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ───────────────────────────── Enums ─────────────────────────────
+
+enum UserStatus {
+  ACTIVE
+  DISABLED
+}
+
+enum InventoryTxnType {
+  OPENING
+  INWARD
+  CONSUMPTION
+  ADJUSTMENT
+  TRANSFER_OUT
+  TRANSFER_IN
+  REVERSAL
+}
+
+enum RecordStatus {
+  ACTIVE
+  REVERSED
+}
+
+enum ApprovalStatus {
+  PENDING
+  APPROVED
+  REJECTED
+}
+
+enum PaymentStatus {
+  UNPAID
+  PARTIAL
+  PAID
+}
+
+enum QcStatus {
+  PENDING
+  ACCEPTED
+  REJECTED
+  PARTIAL
+}
+
+enum PurchaseRequestStatus {
+  DRAFT
+  SUBMITTED
+  APPROVED
+  REJECTED
+  ORDERED
+  CANCELLED
+}
+
+enum PurchaseOrderStatus {
+  DRAFT
+  APPROVED
+  PARTIALLY_RECEIVED
+  RECEIVED
+  CLOSED
+  CANCELLED
+}
+
+enum PoLineState {
+  ACTIVE
+  ON_HOLD
+  CANCELLED
+  CLOSED
+}
+
+enum CustomerPoState {
+  ACTIVE
+  ON_HOLD
+  CANCELLED
+  CLOSED
+}
+
+enum MouldingType {
+  HM
+  MM
+}
+
+enum Priority {
+  HIGH
+  MEDIUM
+  LOW
+}
+
+enum FgTxnType {
+  PRODUCTION
+  REJECTION
+  DISPATCH
+  ADJUSTMENT
+  OPENING
+  REVERSAL
+}
+
+enum DeliveryStatus {
+  DISPATCHED
+  IN_TRANSIT
+  DELIVERED
+  RETURNED
+}
+
+enum AttendanceStatus {
+  PRESENT
+  ABSENT
+  HALF_DAY
+  LEAVE
+  HOLIDAY
+  WEEKLY_OFF
+}
+
+enum EmployeeStatus {
+  ACTIVE
+  RESIGNED
+  TERMINATED
+  ON_LEAVE
+}
+
+enum SafetyIncidentType {
+  ACCIDENT
+  INCIDENT
+  NEAR_MISS
+}
+
+enum Severity {
+  INFO
+  LOW
+  MEDIUM
+  HIGH
+  CRITICAL
+}
+
+enum AlertStatus {
+  OPEN
+  ACKNOWLEDGED
+  RESOLVED
+}
+
+enum ImportStatus {
+  PREVIEWED
+  COMMITTED
+  PARTIAL
+  FAILED
+  ROLLED_BACK
+}
+
+enum AssetStatus {
+  ACTIVE
+  IN_REPAIR
+  SPARE
+  RETIRED
+}
+
+enum ServiceStatus {
+  UP
+  DOWN
+  DEGRADED
+  UNKNOWN
+}
+
+enum BackupStatus {
+  SUCCESS
+  FAILED
+  RUNNING
+}
+
+// ───────────────────────────── Security ─────────────────────────────
+
+model Department {
+  id          Int       @id @default(autoincrement())
+  code        String    @unique @db.VarChar(20)
+  name        String    @db.VarChar(100)
+  description String?
+  active      Boolean   @default(true)
+  createdAt   DateTime  @default(now()) @map("created_at")
+  updatedAt   DateTime  @updatedAt @map("updated_at")
+  deletedAt   DateTime? @map("deleted_at")
+
+  users     User[]
+  employees Employee[]
+  machines  Machine[]
+  purchaseRequests PurchaseRequest[]
+
+  @@map("departments")
+}
+
+model Role {
+  id          Int       @id @default(autoincrement())
+  code        String    @unique @db.VarChar(50)
+  name        String    @db.VarChar(100)
+  description String?
+  isSystem    Boolean   @default(false) @map("is_system")
+  createdAt   DateTime  @default(now()) @map("created_at")
+  updatedAt   DateTime  @updatedAt @map("updated_at")
+
+  users       User[]
+  permissions RolePermission[]
+
+  @@map("roles")
+}
+
+model Permission {
+  id          Int    @id @default(autoincrement())
+  key         String @unique @db.VarChar(100)
+  module      String @db.VarChar(50)
+  description String
+
+  roles RolePermission[]
+
+  @@map("permissions")
+}
+
+model RolePermission {
+  roleId       Int @map("role_id")
+  permissionId Int @map("permission_id")
+
+  role       Role       @relation(fields: [roleId], references: [id], onDelete: Cascade)
+  permission Permission @relation(fields: [permissionId], references: [id], onDelete: Cascade)
+
+  @@id([roleId, permissionId])
+  @@map("role_permissions")
+}
+
+model User {
+  id                 Int        @id @default(autoincrement())
+  username           String     @unique @db.VarChar(50)
+  fullName           String     @map("full_name") @db.VarChar(120)
+  email              String?    @unique @db.VarChar(150)
+  passwordHash       String     @map("password_hash")
+  roleId             Int        @map("role_id")
+  departmentId       Int?       @map("department_id")
+  status             UserStatus @default(ACTIVE)
+  mustChangePassword Boolean    @default(false) @map("must_change_password")
+  lastLoginAt        DateTime?  @map("last_login_at")
+  passwordChangedAt  DateTime?  @map("password_changed_at")
+  createdAt          DateTime   @default(now()) @map("created_at")
+  updatedAt          DateTime   @updatedAt @map("updated_at")
+
+  role       Role        @relation(fields: [roleId], references: [id])
+  department Department? @relation(fields: [departmentId], references: [id])
+  sessions   UserSession[]
+  auditLogs  AuditLog[]
+  notifications Notification[]
+  notificationPreferences NotificationPreference[]
+
+  @@index([roleId])
+  @@index([departmentId])
+  @@map("users")
+}
+
+model UserSession {
+  id        String    @id @default(uuid()) @db.Uuid
+  userId    Int       @map("user_id")
+  userAgent String?   @map("user_agent")
+  ipAddress String?   @map("ip_address") @db.VarChar(64)
+  createdAt DateTime  @default(now()) @map("created_at")
+  expiresAt DateTime  @map("expires_at")
+  revokedAt DateTime? @map("revoked_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@map("user_sessions")
+}
+
+model AuditLog {
+  id         BigInt   @id @default(autoincrement())
+  userId     Int?     @map("user_id")
+  action     String   @db.VarChar(50)
+  entity     String   @db.VarChar(80)
+  entityId   String?  @map("entity_id") @db.VarChar(80)
+  module     String?  @db.VarChar(50)
+  before     Json?
+  after      Json?
+  reason     String?
+  ipAddress  String?  @map("ip_address") @db.VarChar(64)
+  createdAt  DateTime @default(now()) @map("created_at")
+
+  user User? @relation(fields: [userId], references: [id])
+
+  @@index([entity, entityId])
+  @@index([userId])
+  @@index([createdAt])
+  @@map("audit_logs")
+}
+
+/// Atomic counters for human-readable document numbers (DSP-2026-00001 …).
+model DocumentSequence {
+  key   String @id @db.VarChar(40)
+  value Int    @default(0)
+
+  @@map("document_sequences")
+}
+
+model SystemSetting {
+  key         String   @id @db.VarChar(100)
+  value       Json
+  description String?
+  updatedAt   DateTime @updatedAt @map("updated_at")
+  updatedById Int?     @map("updated_by_id")
+
+  @@map("system_settings")
+}
+
+// ───────────────────────────── Master data ─────────────────────────────
+
+model UnitOfMeasure {
+  id        Int      @id @default(autoincrement())
+  code      String   @unique @db.VarChar(10)
+  name      String   @db.VarChar(50)
+  aliases   String[] @default([])
+  createdAt DateTime @default(now()) @map("created_at")
+
+  materials Material[]
+  items     Item[]
+
+  @@map("units_of_measure")
+}
+
+model Customer {
+  id            Int       @id @default(autoincrement())
+  code          String    @unique @db.VarChar(30)
+  name          String    @db.VarChar(150)
+  nameKey       String    @unique @map("name_key") @db.VarChar(150)
+  gstin         String?   @db.VarChar(20)
+  contactPerson String?   @map("contact_person") @db.VarChar(100)
+  phone         String?   @db.VarChar(30)
+  email         String?   @db.VarChar(150)
+  address       String?
+  city          String?   @db.VarChar(80)
+  state         String?   @db.VarChar(80)
+  active        Boolean   @default(true)
+  importBatchId Int?      @map("import_batch_id")
+  createdAt     DateTime  @default(now()) @map("created_at")
+  updatedAt     DateTime  @updatedAt @map("updated_at")
+  deletedAt     DateTime? @map("deleted_at")
+
+  items      Item[]
+  pos        CustomerPO[]
+  dispatches Dispatch[]
+  planLines  ProductionPlanLine[]
+
+  @@map("customers")
+}
+
+model Vendor {
+  id               Int       @id @default(autoincrement())
+  code             String    @unique @db.VarChar(30)
+  name             String    @db.VarChar(150)
+  nameKey          String    @unique @map("name_key") @db.VarChar(150)
+  gstin            String?   @db.VarChar(20)
+  contactPerson    String?   @map("contact_person") @db.VarChar(100)
+  phone            String?   @db.VarChar(30)
+  email            String?   @db.VarChar(150)
+  address          String?
+  city             String?   @db.VarChar(80)
+  paymentTermsDays Int?      @map("payment_terms_days")
+  rating           Int?
+  active           Boolean   @default(true)
+  importBatchId    Int?      @map("import_batch_id")
+  createdAt        DateTime  @default(now()) @map("created_at")
+  updatedAt        DateTime  @updatedAt @map("updated_at")
+  deletedAt        DateTime? @map("deleted_at")
+
+  materials      Material[]
+  inwards        MaterialInward[]
+  purchaseOrders PurchaseOrder[]
+  priceHistory   MaterialPriceHistory[]
+
+  @@map("vendors")
+}
+
+model Material {
+  id              Int       @id @default(autoincrement())
+  code            String    @unique @db.VarChar(30)
+  name            String    @db.VarChar(150)
+  nameKey         String    @unique @map("name_key") @db.VarChar(150)
+  category        String    @default("RAW_MATERIAL") @db.VarChar(40)
+  uomId           Int       @map("uom_id")
+  minStock        Decimal?  @map("min_stock") @db.Decimal(14, 3)
+  moderateFactor  Decimal?  @map("moderate_factor") @db.Decimal(6, 3)
+  reorderTarget   Decimal?  @map("reorder_target") @db.Decimal(14, 3)
+  urgency         String?   @db.VarChar(20)
+  gstPct          Decimal?  @map("gst_pct") @db.Decimal(5, 2)
+  hsnCode         String?   @map("hsn_code") @db.VarChar(20)
+  defaultVendorId Int?      @map("default_vendor_id")
+  remarks         String?
+  active          Boolean   @default(true)
+  importBatchId   Int?      @map("import_batch_id")
+  createdAt       DateTime  @default(now()) @map("created_at")
+  updatedAt       DateTime  @updatedAt @map("updated_at")
+  deletedAt       DateTime? @map("deleted_at")
+
+  uom           UnitOfMeasure          @relation(fields: [uomId], references: [id])
+  defaultVendor Vendor?                @relation(fields: [defaultVendorId], references: [id])
+  transactions  InventoryTransaction[]
+  inwards       MaterialInward[]
+  consumptions  MaterialConsumption[]
+  adjustments   StockAdjustment[]
+  transfers     StockTransfer[]
+  verificationLines StockVerificationLine[]
+  snapshots     StockSnapshot[]
+  priceHistory  MaterialPriceHistory[]
+  prLines       PurchaseRequestLine[]
+  poLines       PurchaseOrderLine[]
+
+  @@index([uomId])
+  @@map("materials")
+}
+
+model StockLocation {
+  id        Int      @id @default(autoincrement())
+  code      String   @unique @db.VarChar(20)
+  name      String   @db.VarChar(100)
+  isDefault Boolean  @default(false) @map("is_default")
+  active    Boolean  @default(true)
+  createdAt DateTime @default(now()) @map("created_at")
+
+  transactions  InventoryTransaction[]
+  transfersFrom StockTransfer[] @relation("TransferFrom")
+  transfersTo   StockTransfer[] @relation("TransferTo")
+
+  @@map("stock_locations")
+}
+
+model Item {
+  id            Int           @id @default(autoincrement())
+  code          String        @unique @db.VarChar(60)
+  name          String        @db.VarChar(150)
+  nameKey       String        @unique @map("name_key") @db.VarChar(150)
+  customerId    Int?          @map("customer_id")
+  unitWeight    Decimal       @map("unit_weight") @db.Decimal(14, 3)
+  qtyPerBox     Int           @default(1) @map("qty_per_box")
+  rrWeight      Decimal?      @map("rr_weight") @db.Decimal(14, 3)
+  uomId         Int           @map("uom_id")
+  moldType      String?       @map("mold_type") @db.VarChar(40)
+  coreRequired  Boolean       @default(false) @map("core_required")
+  coreType      String?       @map("core_type") @db.VarChar(40)
+  mouldingType  MouldingType  @default(HM) @map("moulding_type")
+  machining     Boolean       @default(false)
+  machiningNotes String?      @map("machining_notes")
+  parentItemId  Int?          @map("parent_item_id")
+  drawingNo     String?       @map("drawing_no") @db.VarChar(60)
+  material      String?       @db.VarChar(60)
+  remarks       String?
+  active        Boolean       @default(true)
+  importBatchId Int?          @map("import_batch_id")
+  createdAt     DateTime      @default(now()) @map("created_at")
+  updatedAt     DateTime      @updatedAt @map("updated_at")
+  deletedAt     DateTime?     @map("deleted_at")
+
+  customer      Customer?      @relation(fields: [customerId], references: [id])
+  uom           UnitOfMeasure  @relation(fields: [uomId], references: [id])
+  parentItem    Item?          @relation("ItemVariants", fields: [parentItemId], references: [id])
+  variants      Item[]         @relation("ItemVariants")
+  coreWeights   ItemCoreWeight[]
+  poLines       CustomerPOLine[]
+  productionEntries ProductionEntry[]
+  inspections   QualityInspection[]
+  fgTransactions FgTransaction[]
+  planLines     ProductionPlanLine[]
+
+  @@index([customerId])
+  @@map("items")
+}
+
+model ItemCoreWeight {
+  id              Int      @id @default(autoincrement())
+  itemId          Int      @map("item_id")
+  coreName        String   @map("core_name") @db.VarChar(80)
+  coreType        String?  @map("core_type") @db.VarChar(40)
+  coreWeight      Decimal  @map("core_weight") @db.Decimal(14, 3)
+  coresPerCasting Int      @default(1) @map("cores_per_casting")
+  remarks         String?
+  createdAt       DateTime @default(now()) @map("created_at")
+  updatedAt       DateTime @updatedAt @map("updated_at")
+
+  item Item @relation(fields: [itemId], references: [id], onDelete: Cascade)
+
+  @@index([itemId])
+  @@map("item_core_weights")
+}
+
+model Defect {
+  id          Int       @id @default(autoincrement())
+  code        String    @unique @db.VarChar(20)
+  name        String    @db.VarChar(100)
+  category    String?   @db.VarChar(50)
+  description String?
+  active      Boolean   @default(true)
+  createdAt   DateTime  @default(now()) @map("created_at")
+  updatedAt   DateTime  @updatedAt @map("updated_at")
+  deletedAt   DateTime? @map("deleted_at")
+
+  rejections RejectionRecord[]
+
+  @@map("defects")
+}
+
+model Machine {
+  id               Int       @id @default(autoincrement())
+  code             String    @unique @db.VarChar(20)
+  name             String    @db.VarChar(100)
+  type             String?   @db.VarChar(50)
+  departmentId     Int?      @map("department_id")
+  capacityKgPerDay Decimal?  @map("capacity_kg_per_day") @db.Decimal(14, 3)
+  status           String    @default("ACTIVE") @db.VarChar(20)
+  remarks          String?
+  createdAt        DateTime  @default(now()) @map("created_at")
+  updatedAt        DateTime  @updatedAt @map("updated_at")
+  deletedAt        DateTime? @map("deleted_at")
+
+  department Department? @relation(fields: [departmentId], references: [id])
+  heats      Heat[]
+  productionEntries ProductionEntry[]
+
+  @@map("machines")
+}
+
+/// A heat is one furnace melt — the production batch to which charge-mix consumption and castings belong.
+model Heat {
+  id            Int       @id @default(autoincrement())
+  heatNo        String    @unique @map("heat_no") @db.VarChar(40)
+  heatDate      DateTime  @map("heat_date") @db.Date
+  furnaceId     Int?      @map("furnace_id")
+  shift         String?   @db.VarChar(10)
+  tapTemperature Decimal? @map("tap_temperature") @db.Decimal(8, 2)
+  liquidMetalKg Decimal?  @map("liquid_metal_kg") @db.Decimal(14, 3)
+  grade         String?   @db.VarChar(40)
+  remarks       String?
+  importBatchId Int?      @map("import_batch_id")
+  createdAt     DateTime  @default(now()) @map("created_at")
+  updatedAt     DateTime  @updatedAt @map("updated_at")
+
+  furnace           Machine?              @relation(fields: [furnaceId], references: [id])
+  consumptions      MaterialConsumption[]
+  productionEntries ProductionEntry[]
+  inspections       QualityInspection[]
+  transactions      InventoryTransaction[]
+
+  @@index([heatDate])
+  @@map("heats")
+}
+
+// ───────────────────────────── Inventory ─────────────────────────────
+
+/// Immutable stock ledger. Book stock = Σ qty (BR-20, BR-21).
+model InventoryTransaction {
+  id            BigInt           @id @default(autoincrement())
+  materialId    Int              @map("material_id")
+  locationId    Int              @map("location_id")
+  txnDate       DateTime         @map("txn_date") @db.Date
+  type          InventoryTxnType
+  qty           Decimal          @db.Decimal(14, 3)
+  unitRate      Decimal?         @map("unit_rate") @db.Decimal(14, 4)
+  value         Decimal?         @db.Decimal(16, 2)
+  refType       String?          @map("ref_type") @db.VarChar(40)
+  refId         Int?             @map("ref_id")
+  heatId        Int?             @map("heat_id")
+  remarks       String?
+  reversalOfId  BigInt?          @unique @map("reversal_of_id")
+  importBatchId Int?             @map("import_batch_id")
+  createdById   Int?             @map("created_by_id")
+  createdAt     DateTime         @default(now()) @map("created_at")
+
+  material   Material      @relation(fields: [materialId], references: [id])
+  location   StockLocation @relation(fields: [locationId], references: [id])
+  heat       Heat?         @relation(fields: [heatId], references: [id])
+  reversalOf InventoryTransaction?  @relation("TxnReversal", fields: [reversalOfId], references: [id])
+  reversedBy InventoryTransaction?  @relation("TxnReversal")
+
+  @@index([materialId, txnDate])
+  @@index([refType, refId])
+  @@index([txnDate])
+  @@map("inventory_transactions")
+}
+
+model MaterialInward {
+  id                  Int           @id @default(autoincrement())
+  inwardNo            String        @unique @map("inward_no") @db.VarChar(30)
+  inwardDate          DateTime      @map("inward_date") @db.Date
+  billNo              String?       @map("bill_no") @db.VarChar(60)
+  billDate            DateTime?     @map("bill_date") @db.Date
+  vendorId            Int?          @map("vendor_id")
+  materialId          Int           @map("material_id")
+  qty                 Decimal       @db.Decimal(14, 3)
+  unitRate            Decimal?      @map("unit_rate") @db.Decimal(14, 4)
+  taxableAmount       Decimal?      @map("taxable_amount") @db.Decimal(16, 2)
+  gstPct              Decimal?      @map("gst_pct") @db.Decimal(5, 2)
+  gstAmount           Decimal?      @map("gst_amount") @db.Decimal(16, 2)
+  freight             Decimal?      @db.Decimal(16, 2)
+  otherCharges        Decimal?      @map("other_charges") @db.Decimal(16, 2)
+  totalAmount         Decimal?      @map("total_amount") @db.Decimal(16, 2)
+  landedUnitCost      Decimal?      @map("landed_unit_cost") @db.Decimal(14, 4)
+  purchaseOrderLineId Int?          @map("purchase_order_line_id")
+  paymentStatus       PaymentStatus @default(UNPAID) @map("payment_status")
+  qcStatus            QcStatus      @default(PENDING) @map("qc_status")
+  qcRemarks           String?       @map("qc_remarks")
+  vehicleNo           String?       @map("vehicle_no") @db.VarChar(30)
+  remarks             String?
+  status              RecordStatus  @default(ACTIVE)
+  importBatchId       Int?          @map("import_batch_id")
+  createdById         Int?          @map("created_by_id")
+  createdAt           DateTime      @default(now()) @map("created_at")
+  updatedAt           DateTime      @updatedAt @map("updated_at")
+
+  vendor            Vendor?            @relation(fields: [vendorId], references: [id])
+  material          Material           @relation(fields: [materialId], references: [id])
+  purchaseOrderLine PurchaseOrderLine? @relation(fields: [purchaseOrderLineId], references: [id])
+  priceHistory      MaterialPriceHistory[]
+
+  @@index([materialId, inwardDate])
+  @@index([vendorId])
+  @@index([purchaseOrderLineId])
+  @@map("material_inwards")
+}
+
+model MaterialConsumption {
+  id            Int          @id @default(autoincrement())
+  consumptionDate DateTime   @map("consumption_date") @db.Date
+  materialId    Int          @map("material_id")
+  heatId        Int?         @map("heat_id")
+  qty           Decimal      @db.Decimal(14, 3)
+  purpose       String?      @db.VarChar(60)
+  remarks       String?
+  status        RecordStatus @default(ACTIVE)
+  importBatchId Int?         @map("import_batch_id")
+  createdById   Int?         @map("created_by_id")
+  createdAt     DateTime     @default(now()) @map("created_at")
+
+  material Material @relation(fields: [materialId], references: [id])
+  heat     Heat?    @relation(fields: [heatId], references: [id])
+
+  @@index([materialId, consumptionDate])
+  @@index([heatId])
+  @@map("material_consumptions")
+}
+
+model StockAdjustment {
+  id             Int            @id @default(autoincrement())
+  adjustmentDate DateTime       @map("adjustment_date") @db.Date
+  materialId     Int            @map("material_id")
+  qty            Decimal        @db.Decimal(14, 3)
+  reason         String
+  status         ApprovalStatus @default(PENDING)
+  sourceType     String?        @map("source_type") @db.VarChar(40)
+  sourceId       Int?           @map("source_id")
+  createdById    Int?           @map("created_by_id")
+  approvedById   Int?           @map("approved_by_id")
+  approvedAt     DateTime?      @map("approved_at")
+  createdAt      DateTime       @default(now()) @map("created_at")
+
+  material Material @relation(fields: [materialId], references: [id])
+
+  @@index([materialId])
+  @@map("stock_adjustments")
+}
+
+model StockTransfer {
+  id             Int          @id @default(autoincrement())
+  transferDate   DateTime     @map("transfer_date") @db.Date
+  materialId     Int          @map("material_id")
+  fromLocationId Int          @map("from_location_id")
+  toLocationId   Int          @map("to_location_id")
+  qty            Decimal      @db.Decimal(14, 3)
+  remarks        String?
+  status         RecordStatus @default(ACTIVE)
+  createdById    Int?         @map("created_by_id")
+  createdAt      DateTime     @default(now()) @map("created_at")
+
+  material     Material      @relation(fields: [materialId], references: [id])
+  fromLocation StockLocation @relation("TransferFrom", fields: [fromLocationId], references: [id])
+  toLocation   StockLocation @relation("TransferTo", fields: [toLocationId], references: [id])
+
+  @@map("stock_transfers")
+}
+
+model StockVerification {
+  id               Int            @id @default(autoincrement())
+  verificationNo   String         @unique @map("verification_no") @db.VarChar(30)
+  verificationDate DateTime       @map("verification_date") @db.Date
+  remarks          String?
+  status           ApprovalStatus @default(PENDING)
+  postAdjustments  Boolean        @default(true) @map("post_adjustments")
+  createdById      Int?           @map("created_by_id")
+  approvedById     Int?           @map("approved_by_id")
+  approvedAt       DateTime?      @map("approved_at")
+  createdAt        DateTime       @default(now()) @map("created_at")
+
+  lines StockVerificationLine[]
+
+  @@map("stock_verifications")
+}
+
+model StockVerificationLine {
+  id             Int     @id @default(autoincrement())
+  verificationId Int     @map("verification_id")
+  materialId     Int     @map("material_id")
+  bookQty        Decimal @map("book_qty") @db.Decimal(14, 3)
+  physicalQty    Decimal @map("physical_qty") @db.Decimal(14, 3)
+  variance       Decimal @db.Decimal(14, 3)
+  remarks        String?
+
+  verification StockVerification @relation(fields: [verificationId], references: [id], onDelete: Cascade)
+  material     Material          @relation(fields: [materialId], references: [id])
+
+  @@unique([verificationId, materialId])
+  @@map("stock_verification_lines")
+}
+
+model StockSnapshot {
+  id           Int      @id @default(autoincrement())
+  snapshotDate DateTime @map("snapshot_date") @db.Date
+  materialId   Int      @map("material_id")
+  bookQty      Decimal  @map("book_qty") @db.Decimal(14, 3)
+  valuationRate Decimal? @map("valuation_rate") @db.Decimal(14, 4)
+  value        Decimal? @db.Decimal(16, 2)
+  createdAt    DateTime @default(now()) @map("created_at")
+
+  material Material @relation(fields: [materialId], references: [id])
+
+  @@unique([snapshotDate, materialId])
+  @@map("stock_snapshots")
+}
+
+model MaterialPriceHistory {
+  id            Int      @id @default(autoincrement())
+  materialId    Int      @map("material_id")
+  vendorId      Int?     @map("vendor_id")
+  priceDate     DateTime @map("price_date") @db.Date
+  qty           Decimal  @db.Decimal(14, 3)
+  unitRate      Decimal  @map("unit_rate") @db.Decimal(14, 4)
+  gstPct        Decimal? @map("gst_pct") @db.Decimal(5, 2)
+  landedCost    Decimal? @map("landed_cost") @db.Decimal(14, 4)
+  previousRate  Decimal? @map("previous_rate") @db.Decimal(14, 4)
+  changePct     Decimal? @map("change_pct") @db.Decimal(9, 3)
+  inwardId      Int?     @map("inward_id")
+  invoiceNo     String?  @map("invoice_no") @db.VarChar(60)
+  source        String   @default("PURCHASE") @db.VarChar(20)
+  isActive      Boolean  @default(true) @map("is_active")
+  createdAt     DateTime @default(now()) @map("created_at")
+
+  material Material        @relation(fields: [materialId], references: [id])
+  vendor   Vendor?         @relation(fields: [vendorId], references: [id])
+  inward   MaterialInward? @relation(fields: [inwardId], references: [id])
+
+  @@index([materialId, priceDate])
+  @@map("material_price_history")
+}
+
+// ───────────────────────────── Purchase ─────────────────────────────
+
+model PurchaseRequest {
+  id            Int                   @id @default(autoincrement())
+  prNo          String                @unique @map("pr_no") @db.VarChar(30)
+  requestDate   DateTime              @map("request_date") @db.Date
+  departmentId  Int?                  @map("department_id")
+  requestedById Int?                  @map("requested_by_id")
+  status        PurchaseRequestStatus @default(SUBMITTED)
+  remarks       String?
+  approvedById  Int?                  @map("approved_by_id")
+  approvedAt    DateTime?             @map("approved_at")
+  createdAt     DateTime              @default(now()) @map("created_at")
+  updatedAt     DateTime              @updatedAt @map("updated_at")
+
+  department Department?           @relation(fields: [departmentId], references: [id])
+  lines      PurchaseRequestLine[]
+
+  @@map("purchase_requests")
+}
+
+model PurchaseRequestLine {
+  id          Int       @id @default(autoincrement())
+  requestId   Int       @map("request_id")
+  materialId  Int       @map("material_id")
+  qty         Decimal   @db.Decimal(14, 3)
+  requiredBy  DateTime? @map("required_by") @db.Date
+  remarks     String?
+
+  request  PurchaseRequest @relation(fields: [requestId], references: [id], onDelete: Cascade)
+  material Material        @relation(fields: [materialId], references: [id])
+
+  @@map("purchase_request_lines")
+}
+
+model PurchaseOrder {
+  id            Int                 @id @default(autoincrement())
+  poNo          String              @unique @map("po_no") @db.VarChar(30)
+  vendorId      Int                 @map("vendor_id")
+  poDate        DateTime            @map("po_date") @db.Date
+  expectedDate  DateTime?           @map("expected_date") @db.Date
+  status        PurchaseOrderStatus @default(DRAFT)
+  paymentStatus PaymentStatus       @default(UNPAID) @map("payment_status")
+  requestId     Int?                @map("request_id")
+  remarks       String?
+  createdById   Int?                @map("created_by_id")
+  approvedById  Int?                @map("approved_by_id")
+  approvedAt    DateTime?           @map("approved_at")
+  createdAt     DateTime            @default(now()) @map("created_at")
+  updatedAt     DateTime            @updatedAt @map("updated_at")
+
+  vendor Vendor              @relation(fields: [vendorId], references: [id])
+  lines  PurchaseOrderLine[]
+
+  @@index([vendorId])
+  @@map("purchase_orders")
+}
+
+model PurchaseOrderLine {
+  id           Int       @id @default(autoincrement())
+  orderId      Int       @map("order_id")
+  materialId   Int       @map("material_id")
+  qty          Decimal   @db.Decimal(14, 3)
+  unitRate     Decimal   @map("unit_rate") @db.Decimal(14, 4)
+  gstPct       Decimal?  @map("gst_pct") @db.Decimal(5, 2)
+  expectedDate DateTime? @map("expected_date") @db.Date
+  remarks      String?
+
+  order    PurchaseOrder    @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  material Material         @relation(fields: [materialId], references: [id])
+  inwards  MaterialInward[]
+
+  @@index([orderId])
+  @@index([materialId])
+  @@map("purchase_order_lines")
+}
+
+// ───────────────────────────── Customer POs (legacy po2) ─────────────────────────────
+
+model CustomerPO {
+  id               Int             @id @default(autoincrement())
+  poNumber         String          @map("po_number") @db.VarChar(60)
+  customerId       Int             @map("customer_id")
+  poDate           DateTime        @map("po_date") @db.Date
+  state            CustomerPoState @default(ACTIVE)
+  referencePending Boolean         @default(false) @map("reference_pending")
+  remarks          String?
+  closedAt         DateTime?       @map("closed_at")
+  closedById       Int?            @map("closed_by_id")
+  closeReason      String?         @map("close_reason")
+  shortClosed      Boolean         @default(false) @map("short_closed")
+  importBatchId    Int?            @map("import_batch_id")
+  createdById      Int?            @map("created_by_id")
+  createdAt        DateTime        @default(now()) @map("created_at")
+  updatedAt        DateTime        @updatedAt @map("updated_at")
+
+  customer Customer         @relation(fields: [customerId], references: [id])
+  lines    CustomerPOLine[]
+
+  @@unique([customerId, poNumber])
+  @@index([poDate])
+  @@map("customer_pos")
+}
+
+model CustomerPOLine {
+  id            Int          @id @default(autoincrement())
+  poId          Int          @map("po_id")
+  lineNo        Int          @map("line_no")
+  itemId        Int          @map("item_id")
+  orderQty      Decimal      @map("order_qty") @db.Decimal(14, 3)
+  unitWeight    Decimal      @map("unit_weight") @db.Decimal(14, 3)
+  qtyPerBox     Int          @default(1) @map("qty_per_box")
+  coreType      String?      @map("core_type") @db.VarChar(40)
+  mouldingType  MouldingType @default(HM) @map("moulding_type")
+  poPrice       Decimal?     @map("po_price") @db.Decimal(14, 4)
+  committedDate DateTime?    @map("committed_date") @db.Date
+  priority      Priority?
+  state         PoLineState  @default(ACTIVE)
+  holdReason    String?      @map("hold_reason")
+  closedAt      DateTime?    @map("closed_at")
+  remarks       String?
+  createdAt     DateTime     @default(now()) @map("created_at")
+  updatedAt     DateTime     @updatedAt @map("updated_at")
+
+  po                CustomerPO         @relation(fields: [poId], references: [id], onDelete: Cascade)
+  item              Item               @relation(fields: [itemId], references: [id])
+  productionEntries ProductionEntry[]
+  dispatchLines     DispatchLine[]
+  adjustments       PoQtyAdjustment[]
+  planLines         ProductionPlanLine[]
+
+  @@unique([poId, lineNo])
+  @@index([itemId])
+  @@index([committedDate])
+  @@map("customer_po_lines")
+}
+
+/// Controlled correction of derived PO quantities (BR-45). Only approved rows count.
+model PoQtyAdjustment {
+  id           Int            @id @default(autoincrement())
+  poLineId     Int            @map("po_line_id")
+  field        String         @db.VarChar(20) // PRODUCED | DISPATCHED
+  qty          Decimal        @db.Decimal(14, 3)
+  reason       String
+  status       ApprovalStatus @default(PENDING)
+  createdById  Int?           @map("created_by_id")
+  approvedById Int?           @map("approved_by_id")
+  approvedAt   DateTime?      @map("approved_at")
+  createdAt    DateTime       @default(now()) @map("created_at")
+
+  poLine CustomerPOLine @relation(fields: [poLineId], references: [id], onDelete: Cascade)
+
+  @@index([poLineId])
+  @@map("po_qty_adjustments")
+}
+
+// ───────────────────────────── Production ─────────────────────────────
+
+model ProductionPlan {
+  id          Int      @id @default(autoincrement())
+  month       String   @db.VarChar(7) // YYYY-MM
+  name        String   @db.VarChar(100)
+  status      String   @default("ACTIVE") @db.VarChar(20)
+  remarks     String?
+  importBatchId Int?   @map("import_batch_id")
+  createdById Int?     @map("created_by_id")
+  createdAt   DateTime @default(now()) @map("created_at")
+  updatedAt   DateTime @updatedAt @map("updated_at")
+
+  lines ProductionPlanLine[]
+
+  @@unique([month, name])
+  @@map("production_plans")
+}
+
+model ProductionPlanLine {
+  id           Int          @id @default(autoincrement())
+  planId       Int          @map("plan_id")
+  itemId       Int          @map("item_id")
+  customerId   Int?         @map("customer_id")
+  poLineId     Int?         @map("po_line_id")
+  plannedQty   Decimal      @map("planned_qty") @db.Decimal(14, 3)
+  unitWeight   Decimal      @map("unit_weight") @db.Decimal(14, 3)
+  priority     Priority     @default(MEDIUM)
+  mouldingType MouldingType @default(HM) @map("moulding_type")
+  remarks      String?
+
+  plan     ProductionPlan  @relation(fields: [planId], references: [id], onDelete: Cascade)
+  item     Item            @relation(fields: [itemId], references: [id])
+  customer Customer?       @relation(fields: [customerId], references: [id])
+  poLine   CustomerPOLine? @relation(fields: [poLineId], references: [id])
+
+  @@index([planId])
+  @@map("production_plan_lines")
+}
+
+model ProductionTarget {
+  id           Int           @id @default(autoincrement())
+  periodType   String        @map("period_type") @db.VarChar(10) // DAY | MONTH
+  periodStart  DateTime      @map("period_start") @db.Date
+  mouldingType MouldingType? @map("moulding_type")
+  targetWeight Decimal?      @map("target_weight") @db.Decimal(14, 3)
+  targetQty    Decimal?      @map("target_qty") @db.Decimal(14, 3)
+  remarks      String?
+  createdAt    DateTime      @default(now()) @map("created_at")
+  updatedAt    DateTime      @updatedAt @map("updated_at")
+
+  @@unique([periodType, periodStart, mouldingType])
+  @@map("production_targets")
+}
+
+model ProductionEntry {
+  id           Int            @id @default(autoincrement())
+  entryNo      String         @unique @map("entry_no") @db.VarChar(30)
+  entryDate    DateTime       @map("entry_date") @db.Date
+  shift        String?        @db.VarChar(10)
+  heatId       Int?           @map("heat_id")
+  itemId       Int            @map("item_id")
+  poLineId     Int?           @map("po_line_id")
+  machineId    Int?           @map("machine_id")
+  qty          Decimal        @db.Decimal(14, 3)
+  unitWeight   Decimal        @map("unit_weight") @db.Decimal(14, 3)
+  weight       Decimal        @db.Decimal(14, 3)
+  mouldingType MouldingType   @map("moulding_type")
+  boxes        Int?
+  status       ApprovalStatus @default(APPROVED)
+  recordStatus RecordStatus   @default(ACTIVE) @map("record_status")
+  remarks      String?
+  importBatchId Int?          @map("import_batch_id")
+  createdById  Int?           @map("created_by_id")
+  approvedById Int?           @map("approved_by_id")
+  approvedAt   DateTime?      @map("approved_at")
+  reversedAt   DateTime?      @map("reversed_at")
+  reversalReason String?      @map("reversal_reason")
+  createdAt    DateTime       @default(now()) @map("created_at")
+  updatedAt    DateTime       @updatedAt @map("updated_at")
+
+  heat        Heat?               @relation(fields: [heatId], references: [id])
+  item        Item                @relation(fields: [itemId], references: [id])
+  poLine      CustomerPOLine?     @relation(fields: [poLineId], references: [id])
+  machine     Machine?            @relation(fields: [machineId], references: [id])
+  inspections QualityInspection[]
+
+  @@index([entryDate])
+  @@index([itemId, entryDate])
+  @@index([poLineId])
+  @@map("production_entries")
+}
+
+/// Finished-goods ledger per item (BR-50).
+model FgTransaction {
+  id        BigInt    @id @default(autoincrement())
+  itemId    Int       @map("item_id")
+  txnDate   DateTime  @map("txn_date") @db.Date
+  type      FgTxnType
+  qty       Decimal   @db.Decimal(14, 3)
+  refType   String?   @map("ref_type") @db.VarChar(40)
+  refId     Int?      @map("ref_id")
+  remarks   String?
+  createdById Int?    @map("created_by_id")
+  createdAt DateTime  @default(now()) @map("created_at")
+
+  item Item @relation(fields: [itemId], references: [id])
+
+  @@index([itemId, txnDate])
+  @@index([refType, refId])
+  @@map("fg_transactions")
+}
+
+// ───────────────────────────── Quality ─────────────────────────────
+
+model QualityInspection {
+  id                Int          @id @default(autoincrement())
+  inspectionNo      String       @unique @map("inspection_no") @db.VarChar(30)
+  inspectionDate    DateTime     @map("inspection_date") @db.Date
+  productionEntryId Int?         @map("production_entry_id")
+  itemId            Int          @map("item_id")
+  heatId            Int?         @map("heat_id")
+  stage             String       @default("FINAL") @db.VarChar(30)
+  inspectedQty      Decimal      @map("inspected_qty") @db.Decimal(14, 3)
+  acceptedQty       Decimal      @map("accepted_qty") @db.Decimal(14, 3)
+  rejectedQty       Decimal      @map("rejected_qty") @db.Decimal(14, 3)
+  unitWeight        Decimal      @map("unit_weight") @db.Decimal(14, 3)
+  rejectedWeight    Decimal      @map("rejected_weight") @db.Decimal(14, 3)
+  materialQuality   String?      @map("material_quality") @db.VarChar(30)
+  inspectorName     String?      @map("inspector_name") @db.VarChar(100)
+  remarks           String?
+  recordStatus      RecordStatus @default(ACTIVE) @map("record_status")
+  createdById       Int?         @map("created_by_id")
+  createdAt         DateTime     @default(now()) @map("created_at")
+  updatedAt         DateTime     @updatedAt @map("updated_at")
+
+  productionEntry ProductionEntry?  @relation(fields: [productionEntryId], references: [id])
+  item            Item              @relation(fields: [itemId], references: [id])
+  heat            Heat?             @relation(fields: [heatId], references: [id])
+  rejections      RejectionRecord[]
+
+  @@index([inspectionDate])
+  @@index([itemId])
+  @@index([productionEntryId])
+  @@map("quality_inspections")
+}
+
+model RejectionRecord {
+  id               Int     @id @default(autoincrement())
+  inspectionId     Int     @map("inspection_id")
+  defectId         Int     @map("defect_id")
+  qty              Decimal @db.Decimal(14, 3)
+  weight           Decimal @db.Decimal(14, 3)
+  reason           String?
+  rootCause        String? @map("root_cause")
+  correctiveAction String? @map("corrective_action")
+
+  inspection QualityInspection @relation(fields: [inspectionId], references: [id], onDelete: Cascade)
+  defect     Defect            @relation(fields: [defectId], references: [id])
+
+  @@index([inspectionId])
+  @@index([defectId])
+  @@map("rejection_records")
+}
+
+// ───────────────────────────── Dispatch ─────────────────────────────
+
+/// One dispatch batch (vehicle / challan). Lines link each quantity to a customer PO line (BR-44, BR-47).
+model Dispatch {
+  id                   Int            @id @default(autoincrement())
+  dispatchNo           String         @unique @map("dispatch_no") @db.VarChar(30)
+  dispatchDate         DateTime       @map("dispatch_date") @db.Date
+  customerId           Int            @map("customer_id")
+  vehicleNo            String?        @map("vehicle_no") @db.VarChar(30)
+  driverName           String?        @map("driver_name") @db.VarChar(100)
+  driverPhone          String?        @map("driver_phone") @db.VarChar(30)
+  transporter          String?        @db.VarChar(100)
+  lrNo                 String?        @map("lr_no") @db.VarChar(60)
+  invoiceNo            String?        @map("invoice_no") @db.VarChar(60)
+  challanNo            String?        @map("challan_no") @db.VarChar(60)
+  deliveryAddress      String?        @map("delivery_address")
+  expectedDeliveryDate DateTime?      @map("expected_delivery_date") @db.Date
+  deliveredAt          DateTime?      @map("delivered_at") @db.Date
+  deliveryStatus       DeliveryStatus @default(DISPATCHED) @map("delivery_status")
+  remarks              String?
+  status               RecordStatus   @default(ACTIVE)
+  reversedAt           DateTime?      @map("reversed_at")
+  reversalReason       String?        @map("reversal_reason")
+  importBatchId        Int?           @map("import_batch_id")
+  createdById          Int?           @map("created_by_id")
+  createdAt            DateTime       @default(now()) @map("created_at")
+  updatedAt            DateTime       @updatedAt @map("updated_at")
+
+  customer  Customer           @relation(fields: [customerId], references: [id])
+  lines     DispatchLine[]
+  documents DispatchDocument[]
+
+  @@index([dispatchDate])
+  @@index([customerId])
+  @@map("dispatches")
+}
+
+model DispatchLine {
+  id         Int     @id @default(autoincrement())
+  dispatchId Int     @map("dispatch_id")
+  poLineId   Int     @map("po_line_id")
+  qty        Decimal @db.Decimal(14, 3)
+  unitWeight Decimal @map("unit_weight") @db.Decimal(14, 3)
+  weight     Decimal @db.Decimal(14, 3)
+  boxes      Int?
+  overrideReason String? @map("override_reason")
+  remarks    String?
+
+  dispatch Dispatch       @relation(fields: [dispatchId], references: [id], onDelete: Cascade)
+  poLine   CustomerPOLine @relation(fields: [poLineId], references: [id])
+
+  @@index([poLineId])
+  @@index([dispatchId])
+  @@map("dispatch_lines")
+}
+
+model DispatchDocument {
+  id         Int      @id @default(autoincrement())
+  dispatchId Int      @map("dispatch_id")
+  docType    String   @map("doc_type") @db.VarChar(30)
+  fileName   String   @map("file_name")
+  storedName String   @map("stored_name")
+  mimeType   String   @map("mime_type") @db.VarChar(100)
+  sizeBytes  Int      @map("size_bytes")
+  uploadedById Int?   @map("uploaded_by_id")
+  createdAt  DateTime @default(now()) @map("created_at")
+
+  dispatch Dispatch @relation(fields: [dispatchId], references: [id], onDelete: Cascade)
+
+  @@map("dispatch_documents")
+}
+
+// ───────────────────────────── HR (confidential) ─────────────────────────────
+
+model Employee {
+  id            Int            @id @default(autoincrement())
+  employeeCode  String         @unique @map("employee_code") @db.VarChar(20)
+  name          String         @db.VarChar(120)
+  nameKey       String         @map("name_key") @db.VarChar(120)
+  designation   String?        @db.VarChar(80)
+  departmentId  Int?           @map("department_id")
+  reportType    String?        @map("report_type") @db.VarChar(30)
+  salaryType    String?        @map("salary_type") @db.VarChar(20)
+  status        EmployeeStatus @default(ACTIVE)
+  joiningDate   DateTime?      @map("joining_date") @db.Date
+  leavingDate   DateTime?      @map("leaving_date") @db.Date
+  phone         String?        @db.VarChar(30)
+  address       String?
+  pfApplicable  Boolean        @default(false) @map("pf_applicable")
+  esiApplicable Boolean        @default(false) @map("esi_applicable")
+  pfNumber      String?        @map("pf_number") @db.VarChar(40)
+  esiNumber     String?        @map("esi_number") @db.VarChar(40)
+  remarks       String?
+  importBatchId Int?           @map("import_batch_id")
+  createdAt     DateTime       @default(now()) @map("created_at")
+  updatedAt     DateTime       @updatedAt @map("updated_at")
+  deletedAt     DateTime?      @map("deleted_at")
+
+  department       Department?       @relation(fields: [departmentId], references: [id])
+  salaryStructures SalaryStructure[]
+  attendance       Attendance[]
+
+  @@index([departmentId])
+  @@index([nameKey])
+  @@map("employees")
+}
+
+model SalaryStructure {
+  id                 Int      @id @default(autoincrement())
+  employeeId         Int      @map("employee_id")
+  effectiveFrom      DateTime @map("effective_from") @db.Date
+  salaryRate         Decimal  @map("salary_rate") @db.Decimal(14, 4)
+  rateUnit           String   @default("PER_DAY") @map("rate_unit") @db.VarChar(20) // PER_DAY | PER_MONTH | PER_KG | PER_PIECE
+  workingHours       Decimal? @map("working_hours") @db.Decimal(5, 2)
+  otType             String?  @map("ot_type") @db.VarChar(20) // fixed | per hour
+  otRate             Decimal? @map("ot_rate") @db.Decimal(14, 4)
+  transportAllowance Decimal? @map("transport_allowance") @db.Decimal(14, 2)
+  remarks            String?
+  createdAt          DateTime @default(now()) @map("created_at")
+
+  employee Employee @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+
+  @@index([employeeId, effectiveFrom])
+  @@map("salary_structures")
+}
+
+model Attendance {
+  id          Int              @id @default(autoincrement())
+  employeeId  Int              @map("employee_id")
+  date        DateTime         @db.Date
+  status      AttendanceStatus
+  hoursWorked Decimal?         @map("hours_worked") @db.Decimal(5, 2)
+  otHours     Decimal?         @map("ot_hours") @db.Decimal(5, 2)
+  outputQty   Decimal?         @map("output_qty") @db.Decimal(14, 3)
+  remarks     String?
+  createdById Int?             @map("created_by_id")
+  createdAt   DateTime         @default(now()) @map("created_at")
+  updatedAt   DateTime         @updatedAt @map("updated_at")
+
+  employee Employee @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+
+  @@unique([employeeId, date])
+  @@index([date])
+  @@map("attendance")
+}
+
+// ───────────────────────────── SQPDCM inputs ─────────────────────────────
+
+model SafetyIncident {
+  id           Int                @id @default(autoincrement())
+  incidentDate DateTime           @map("incident_date") @db.Date
+  type         SafetyIncidentType
+  severity     Severity           @default(LOW)
+  location     String?            @db.VarChar(100)
+  description  String
+  personsInvolved String?         @map("persons_involved")
+  actionTaken  String?            @map("action_taken")
+  reportedBy   String?            @map("reported_by") @db.VarChar(100)
+  createdById  Int?               @map("created_by_id")
+  createdAt    DateTime           @default(now()) @map("created_at")
+  updatedAt    DateTime           @updatedAt @map("updated_at")
+
+  @@index([incidentDate])
+  @@map("safety_incidents")
+}
+
+model ManagementKpi {
+  id          Int      @id @default(autoincrement())
+  name        String   @db.VarChar(100)
+  periodStart DateTime @map("period_start") @db.Date
+  periodEnd   DateTime @map("period_end") @db.Date
+  value       Decimal  @db.Decimal(16, 3)
+  target      Decimal? @db.Decimal(16, 3)
+  unit        String?  @db.VarChar(20)
+  higherIsBetter Boolean @default(true) @map("higher_is_better")
+  notes       String?
+  createdById Int?     @map("created_by_id")
+  createdAt   DateTime @default(now()) @map("created_at")
+  updatedAt   DateTime @updatedAt @map("updated_at")
+
+  @@index([periodStart])
+  @@map("management_kpis")
+}
+
+// ───────────────────────────── IT infrastructure ─────────────────────────────
+
+model ItAsset {
+  id            Int         @id @default(autoincrement())
+  assetTag      String      @unique @map("asset_tag") @db.VarChar(30)
+  name          String      @db.VarChar(100)
+  category      String      @db.VarChar(30) // SERVER | NETWORK | WORKSTATION | STORAGE | PRINTER | UPS | OTHER
+  hostname      String?     @db.VarChar(100)
+  ipAddress     String?     @map("ip_address") @db.VarChar(45)
+  macAddress    String?     @map("mac_address") @db.VarChar(20)
+  os            String?     @db.VarChar(80)
+  cpu           String?     @db.VarChar(80)
+  ramGb         Int?        @map("ram_gb")
+  storageGb     Int?        @map("storage_gb")
+  diskUsedPct   Decimal?    @map("disk_used_pct") @db.Decimal(5, 2)
+  location      String?     @db.VarChar(80)
+  manufacturer  String?     @db.VarChar(80)
+  model         String?     @db.VarChar(80)
+  serialNo      String?     @map("serial_no") @db.VarChar(80)
+  status        AssetStatus @default(ACTIVE)
+  purchaseDate  DateTime?   @map("purchase_date") @db.Date
+  warrantyUntil DateTime?   @map("warranty_until") @db.Date
+  notes         String?
+  createdAt     DateTime    @default(now()) @map("created_at")
+  updatedAt     DateTime    @updatedAt @map("updated_at")
+  deletedAt     DateTime?   @map("deleted_at")
+
+  services    AppService[]
+  maintenance MaintenanceRecord[]
+
+  @@map("it_assets")
+}
+
+model AppService {
+  id            Int           @id @default(autoincrement())
+  name          String        @db.VarChar(100)
+  hostAssetId   Int?          @map("host_asset_id")
+  serviceType   String        @map("service_type") @db.VarChar(30) // WEB | API | DATABASE | BACKUP | OTHER
+  url           String?
+  port          Int?
+  version       String?       @db.VarChar(40)
+  monitor       Boolean       @default(false)
+  status        ServiceStatus @default(UNKNOWN)
+  lastCheckedAt DateTime?     @map("last_checked_at")
+  notes         String?
+  createdAt     DateTime      @default(now()) @map("created_at")
+  updatedAt     DateTime      @updatedAt @map("updated_at")
+
+  hostAsset ItAsset?      @relation(fields: [hostAssetId], references: [id])
+  checks    UptimeCheck[]
+
+  @@map("app_services")
+}
+
+model UptimeCheck {
+  id        BigInt   @id @default(autoincrement())
+  serviceId Int      @map("service_id")
+  checkedAt DateTime @default(now()) @map("checked_at")
+  up        Boolean
+  latencyMs Int?     @map("latency_ms")
+  message   String?
+
+  service AppService @relation(fields: [serviceId], references: [id], onDelete: Cascade)
+
+  @@index([serviceId, checkedAt])
+  @@map("uptime_checks")
+}
+
+model SoftwareLicense {
+  id          Int       @id @default(autoincrement())
+  name        String    @db.VarChar(100)
+  vendor      String?   @db.VarChar(100)
+  licenseType String?   @map("license_type") @db.VarChar(40)
+  seats       Int?
+  seatsUsed   Int?      @map("seats_used")
+  /// Reference only (e.g. contract / invoice no). Licence keys are never stored.
+  reference   String?   @db.VarChar(100)
+  purchasedOn DateTime? @map("purchased_on") @db.Date
+  expiresOn   DateTime? @map("expires_on") @db.Date
+  cost        Decimal?  @db.Decimal(14, 2)
+  notes       String?
+  createdAt   DateTime  @default(now()) @map("created_at")
+  updatedAt   DateTime  @updatedAt @map("updated_at")
+
+  @@map("software_licenses")
+}
+
+model BackupRecord {
+  id         Int          @id @default(autoincrement())
+  startedAt  DateTime     @map("started_at")
+  finishedAt DateTime?    @map("finished_at")
+  status     BackupStatus
+  backupType String       @default("FULL") @map("backup_type") @db.VarChar(20)
+  sizeBytes  BigInt?      @map("size_bytes")
+  location   String?
+  message    String?
+  createdAt  DateTime     @default(now()) @map("created_at")
+
+  @@index([startedAt])
+  @@map("backup_records")
+}
+
+model MaintenanceRecord {
+  id            Int       @id @default(autoincrement())
+  assetId       Int?      @map("asset_id")
+  maintenanceDate DateTime @map("maintenance_date") @db.Date
+  type          String    @db.VarChar(30) // PREVENTIVE | CORRECTIVE | UPGRADE
+  description   String
+  performedBy   String?   @map("performed_by") @db.VarChar(100)
+  cost          Decimal?  @db.Decimal(14, 2)
+  nextDueDate   DateTime? @map("next_due_date") @db.Date
+  createdAt     DateTime  @default(now()) @map("created_at")
+  updatedAt     DateTime  @updatedAt @map("updated_at")
+
+  asset ItAsset? @relation(fields: [assetId], references: [id])
+
+  @@map("maintenance_records")
+}
+
+// ───────────────────────────── Alerts & notifications ─────────────────────────────
+
+model Alert {
+  id             Int         @id @default(autoincrement())
+  dedupeKey      String      @map("dedupe_key") @db.VarChar(160)
+  type           String      @db.VarChar(50)
+  category       String      @db.VarChar(30) // INVENTORY | PO | PRODUCTION | QUALITY | PURCHASE | INFRASTRUCTURE
+  severity       Severity
+  status         AlertStatus @default(OPEN)
+  title          String
+  message        String
+  entityType     String?     @map("entity_type") @db.VarChar(50)
+  entityId       String?     @map("entity_id") @db.VarChar(50)
+  departmentCode String?     @map("department_code") @db.VarChar(20)
+  link           String?
+  data           Json?
+  occurrences    Int         @default(1)
+  firstSeenAt    DateTime    @default(now()) @map("first_seen_at")
+  lastSeenAt     DateTime    @default(now()) @map("last_seen_at")
+  acknowledgedAt DateTime?   @map("acknowledged_at")
+  acknowledgedById Int?      @map("acknowledged_by_id")
+  resolvedAt     DateTime?   @map("resolved_at")
+  resolvedById   Int?        @map("resolved_by_id")
+  resolutionNote String?     @map("resolution_note")
+
+  notifications Notification[]
+
+  @@index([status, category])
+  @@index([dedupeKey])
+  @@map("alerts")
+}
+
+model Notification {
+  id        Int       @id @default(autoincrement())
+  userId    Int       @map("user_id")
+  alertId   Int?      @map("alert_id")
+  category  String    @db.VarChar(30)
+  severity  Severity
+  title     String
+  message   String
+  link      String?
+  readAt    DateTime? @map("read_at")
+  createdAt DateTime  @default(now()) @map("created_at")
+
+  user  User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  alert Alert? @relation(fields: [alertId], references: [id], onDelete: SetNull)
+
+  @@index([userId, readAt])
+  @@index([createdAt])
+  @@map("notifications")
+}
+
+model NotificationPreference {
+  id          Int      @id @default(autoincrement())
+  userId      Int      @map("user_id")
+  category    String   @db.VarChar(30)
+  muted       Boolean  @default(false)
+  minSeverity Severity @default(LOW) @map("min_severity")
+  inApp       Boolean  @default(true) @map("in_app")
+  email       Boolean  @default(false)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, category])
+  @@map("notification_preferences")
+}
+
+// ───────────────────────────── Excel import ─────────────────────────────
+
+model ImportBatch {
+  id           Int          @id @default(autoincrement())
+  fileName     String       @map("file_name")
+  sheetName    String       @map("sheet_name")
+  target       String       @db.VarChar(40)
+  status       ImportStatus @default(PREVIEWED)
+  totalRows    Int          @default(0) @map("total_rows")
+  successRows  Int          @default(0) @map("success_rows")
+  failedRows   Int          @default(0) @map("failed_rows")
+  skippedRows  Int          @default(0) @map("skipped_rows")
+  mapping      Json?
+  options      Json?
+  summary      Json?
+  createdById  Int?         @map("created_by_id")
+  createdAt    DateTime     @default(now()) @map("created_at")
+  committedAt  DateTime?    @map("committed_at")
+  rolledBackAt DateTime?    @map("rolled_back_at")
+  rolledBackById Int?       @map("rolled_back_by_id")
+
+  errors  ImportError[]
+  records ImportBatchRecord[]
+
+  @@index([createdAt])
+  @@map("import_batches")
+}
+
+model ImportError {
+  id        Int     @id @default(autoincrement())
+  batchId   Int     @map("batch_id")
+  rowNumber Int     @map("row_number")
+  column    String? @db.VarChar(100)
+  severity  String  @default("ERROR") @db.VarChar(10) // ERROR | WARNING | SKIPPED
+  message   String
+  rawData   Json?   @map("raw_data")
+
+  batch ImportBatch @relation(fields: [batchId], references: [id], onDelete: Cascade)
+
+  @@index([batchId])
+  @@map("import_errors")
+}
+
+model ImportBatchRecord {
+  id       Int     @id @default(autoincrement())
+  batchId  Int     @map("batch_id")
+  entity   String  @db.VarChar(50)
+  entityId String  @map("entity_id") @db.VarChar(50)
+  action   String  @db.VarChar(10) // CREATED | UPDATED
+  before   Json?
+
+  batch ImportBatch @relation(fields: [batchId], references: [id], onDelete: Cascade)
+
+  @@index([batchId])
+  @@map("import_batch_records")
+}

@@ -1,0 +1,80 @@
+# Mangesh Alloys ERP — local / production-like stack
+#   Development (DB only):      docker compose up -d db
+#   With scheduled backups:     docker compose --profile backup up -d
+#   Full stack (API + Nginx):   docker compose --profile full up -d --build
+name: mangesh-erp
+
+services:
+  db:
+    image: postgres:16-alpine
+    container_name: mangesh-erp-db
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:?set POSTGRES_USER in .env}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+      POSTGRES_DB: ${POSTGRES_DB:-mangesh_erp}
+      TZ: Asia/Kolkata
+      PGTZ: Asia/Kolkata
+    ports:
+      - "${POSTGRES_PORT:-5432}:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  backup:
+    image: prodrigestivill/postgres-backup-local:16
+    container_name: mangesh-erp-backup
+    profiles: ["backup", "full"]
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      POSTGRES_HOST: db
+      POSTGRES_DB: ${POSTGRES_DB:-mangesh_erp}
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      SCHEDULE: "${BACKUP_SCHEDULE:-@daily}"
+      BACKUP_KEEP_DAYS: 7
+      BACKUP_KEEP_WEEKS: 4
+      BACKUP_KEEP_MONTHS: 6
+      HEALTHCHECK_PORT: 8080
+    volumes:
+      - ./backups:/backups
+
+  api:
+    build:
+      context: ./server
+    container_name: mangesh-erp-api
+    profiles: ["full"]
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    env_file: .env
+    environment:
+      DATABASE_URL: postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB:-mangesh_erp}?schema=public
+      NODE_ENV: production
+      BACKUP_DIR: /backups
+    volumes:
+      - ./backups:/backups:ro
+      - uploads:/app/uploads
+
+  web:
+    build:
+      context: ./client
+    container_name: mangesh-erp-web
+    profiles: ["full"]
+    restart: unless-stopped
+    depends_on:
+      - api
+    ports:
+      - "${WEB_PORT:-8080}:80"
+
+volumes:
+  pgdata:
+  uploads:

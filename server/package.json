@@ -1,0 +1,49 @@
+{
+  "name": "mangesh-alloys-erp-server",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Mangesh Alloys ERP — REST API (Express + Prisma + PostgreSQL)",
+  "main": "src/server.js",
+  "type": "commonjs",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "dev": "node --watch src/server.js",
+    "start": "node src/server.js",
+    "prisma": "dotenv -e ../.env -- prisma",
+    "db:generate": "prisma generate",
+    "db:migrate": "dotenv -e ../.env -- prisma migrate deploy",
+    "db:migrate:dev": "dotenv -e ../.env -- prisma migrate dev",
+    "db:reporting": "node scripts/setup-reporting.js",
+    "db:seed": "node prisma/seed.js",
+    "db:reset": "dotenv -e ../.env -- prisma migrate reset --force --skip-seed && npm run db:reporting && npm run db:seed",
+    "setup": "npm run db:migrate && npm run db:reporting && npm run db:seed",
+    "test": "node --test test/"
+  },
+  "dependencies": {
+    "@prisma/client": "^6.19.0",
+    "bcryptjs": "^2.4.3",
+    "compression": "^1.7.5",
+    "cors": "^2.8.5",
+    "dayjs": "^1.11.13",
+    "dotenv": "^16.4.7",
+    "exceljs": "^4.4.0",
+    "express": "^4.21.2",
+    "express-rate-limit": "^7.5.0",
+    "helmet": "^8.0.0",
+    "jsonwebtoken": "^9.0.2",
+    "multer": "^2.0.0",
+    "node-cron": "^3.0.3",
+    "pino": "^9.6.0",
+    "pino-http": "^10.4.0",
+    "socket.io": "^4.8.1",
+    "xlsx": "https://cdn.sheetjs.com/xlsx-0.20.3/xlsx-0.20.3.tgz",
+    "zod": "^3.24.1"
+  },
+  "devDependencies": {
+    "dotenv-cli": "^8.0.0",
+    "pino-pretty": "^13.0.0",
+    "prisma": "^6.19.0"
+  }
+}

@@ -72,6 +72,7 @@ function stockStatus(book, minStock, factor) {
 
 /** Evaluate and raise/resolve stock alerts for one material (BR-23, BR-24, BR-25). */
 async function evaluateMaterialAlerts(materialId) {
+  if (process.env.ERP_SILENT_ALERTS === 'true') return;
   const m = await prisma.material.findUnique({ where: { id: materialId }, include: { uom: true } });
   if (!m) return;
   const book = await bookQty(prisma, materialId);

@@ -1,0 +1,63 @@
+'use strict';
+const router = require('express').Router();
+const { prisma } = require('../config/prisma');
+const svc = require('../services/productionService');
+const { requirePermission, requireAnyPermission } = require('../middleware/auth');
+const { validate } = require('../middleware/validate');
+const { z, dec, decOpt, id, idOpt, date, dateOpt, strOpt } = require('../validators/common');
+const { asyncHandler } = require('../utils/errors');
+const { exportIfRequested, exportQuery, ctxOf } = require('./helpers');
+
+// ───── production entries ─────
+router.get('/entries', requirePermission('production.view'), asyncHandler(async (req, res) => {
+  const r = await svc.listEntries(exportQuery(req));
+  if (await exportIfRequested(req, res, r.data, { name: 'Production', columns: [
+    { header: 'Entry', key: 'entryNo' }, { header: 'Date', key: 'entryDate' }, { header: 'Shift', key: 'shift' }, { header: 'HEAT NUMBER', get: (x) => x.heat?.heatNo }, { header: 'ITEM', get: (x) => x.item.name },
+    { header: 'CUSTOMER', get: (x) => x.item.customer?.name }, { header: 'PO_NUMBER', get: (x) => x.poLine?.po.poNumber }, { header: 'QTY', key: 'qty' }, { header: 'UNIT WEIGHT', key: 'unitWeight' },
+    { header: 'WEIGHT', key: 'weight' }, { header: 'REJECTED', key: 'rejectedQty' }, { header: 'GOOD QTY', key: 'goodQty' }, { header: 'HM/MM', key: 'mouldingType' }, { header: 'Approval', key: 'status' }, { header: 'Record', key: 'recordStatus' },
+  ] })) return;
+  res.json(r);
+}));
+router.post('/entries', requirePermission('production.entry.create'), validate(z.object({
+  entryDate: date(), shift: strOpt(10), heatId: idOpt(), heatNo: strOpt(40), itemId: idOpt(), poLineId: idOpt(), machineId: idOpt(),
+  qty: dec({ positive: true }), boxes: z.coerce.number().int().min(0).nullable().optional(), remarks: strOpt(),
+})), asyncHandler(async (req, res) => res.status(201).json(await svc.createEntry(ctxOf(req), req.body))));
+router.post('/entries/:id/decision', requirePermission('production.entry.approve'), validate(z.object({ approve: z.boolean(), note: strOpt() })), asyncHandler(async (req, res) => res.json(await svc.decideEntry(ctxOf(req), req.params.id, req.body.approve, req.body.note))));
+router.post('/entries/:id/reverse', requirePermission('production.reverse'), validate(z.object({ reason: z.string().min(3) })), asyncHandler(async (req, res) => res.json(await svc.reverseEntry(ctxOf(req), req.params.id, req.body.reason))));
+
+// ───── plans (legacy AMS) ─────
+router.get('/plans', requirePermission('production.view'), asyncHandler(async (_req, res) => res.json(await prisma.productionPlan.findMany({ orderBy: [{ month: 'desc' }, { id: 'desc' }], include: { _count: { select: { lines: true } } } }))));
+router.get('/plans/:id', requirePermission('production.view'), asyncHandler(async (req, res) => {
+  const p = await svc.planDetail(req.params.id);
+  if (await exportIfRequested(req, res, p.lines, { name: `AMS ${p.month}`, columns: [{ header: 'ITEM', get: (l) => l.item.name }, { header: 'CUSTOMER', get: (l) => l.customer?.name }, { header: 'QTY', key: 'plannedQty' }, { header: 'UNIT WT', key: 'unitWeight' }, { header: 'TOTAL WT', key: 'plannedWeight' }, { header: 'PRIORITY', key: 'priority' }, { header: 'MM/HM', key: 'mouldingType' }, { header: 'ACTUAL QTY', key: 'actualQty' }, { header: 'ACTUAL WT', key: 'actualWeight' }, { header: 'ACHIEVEMENT %', key: 'achievementPct' }] })) return;
+  res.json(p);
+}));
+router.post('/plans', requirePermission('production.plan.manage'), validate(z.object({
+  id: idOpt(), month: z.string().regex(/^\d{4}-\d{2}$/), name: strOpt(100), remarks: strOpt(),
+  lines: z.array(z.object({ itemId: id(), customerId: idOpt(), poLineId: idOpt(), plannedQty: dec({ positive: true }), unitWeight: decOpt({ min: 0 }), priority: z.enum(['HIGH', 'MEDIUM', 'LOW']).default('MEDIUM'), mouldingType: z.enum(['HM', 'MM']).optional(), remarks: strOpt() })),
+})), asyncHandler(async (req, res) => res.json(await svc.planDetail((await svc.savePlan(ctxOf(req), req.body)).id))));
+router.delete('/plans/:id', requirePermission('production.plan.manage'), asyncHandler(async (req, res) => {
+  const { audit } = require('../services/auditService');
+  const before = await prisma.productionPlan.findUnique({ where: { id: Number(req.params.id) }, include: { lines: true } });
+  await prisma.productionPlan.delete({ where: { id: Number(req.params.id) } });
+  await audit(null, ctxOf(req), { action: 'DELETE', entity: 'productionPlan', entityId: req.params.id, module: 'production', before });
+  res.json({ ok: true });
+}));
+
+// ───── quality ─────
+router.get('/inspections', requireAnyPermission('quality.view'), asyncHandler(async (req, res) => {
+  const r = await svc.listInspections(exportQuery(req));
+  if (await exportIfRequested(req, res, r.data.flatMap((i) => (i.rejections.length ? i.rejections : [null]).map((rj) => ({
+    inspectionNo: i.inspectionNo, date: i.inspectionDate, item: i.item.name, customer: i.item.customer?.name, heat: i.heat?.heatNo, stage: i.stage, inspectedQty: i.inspectedQty,
+    acceptedQty: i.acceptedQty, rejectedQty: i.rejectedQty, rejectionPct: i.rejectionPct, rejectedWeight: i.rejectedWeight, defect: rj?.defect.name, defectQty: rj?.qty, reason: rj?.reason, rootCause: rj?.rootCause, status: i.recordStatus,
+  }))), { name: 'Quality inspections' })) return;
+  res.json(r);
+}));
+router.post('/inspections', requirePermission('quality.inspection.create'), validate(z.object({
+  inspectionDate: date(), productionEntryId: idOpt(), itemId: idOpt(), heatId: idOpt(), stage: z.string().default('FINAL'), inspectedQty: dec({ positive: true }),
+  materialQuality: strOpt(30), inspectorName: strOpt(100), remarks: strOpt(),
+  rejections: z.array(z.object({ defectId: id(), qty: dec({ positive: true }), reason: strOpt(), rootCause: strOpt(), correctiveAction: strOpt() })).default([]),
+})), asyncHandler(async (req, res) => res.status(201).json(await svc.createInspection(ctxOf(req), req.body))));
+router.post('/inspections/:id/reverse', requirePermission('quality.reverse'), validate(z.object({ reason: z.string().min(3) })), asyncHandler(async (req, res) => res.json(await svc.reverseInspection(ctxOf(req), req.params.id, req.body.reason))));
+
+module.exports = router;

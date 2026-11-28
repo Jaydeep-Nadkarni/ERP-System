@@ -46,6 +46,7 @@ async function notify(alert) {
  * @param {object} a { dedupeKey, type, category, severity, title, message, entityType?, entityId?, departmentCode?, link?, data? }
  */
 async function raise(a) {
+  if (process.env.ERP_SILENT_ALERTS === 'true') return null; // bulk seeding: alerts are evaluated once at the end
   try {
     const existing = await prisma.alert.findFirst({ where: { dedupeKey: a.dedupeKey, status: { not: 'RESOLVED' } } });
     if (existing) {
@@ -86,6 +87,7 @@ async function raise(a) {
 }
 
 async function resolve(dedupeKey, note = 'Condition cleared', userId = null) {
+  if (process.env.ERP_SILENT_ALERTS === 'true') return 0;
   const res = await prisma.alert.updateMany({
     where: { dedupeKey, status: { not: 'RESOLVED' } },
     data: { status: 'RESOLVED', resolvedAt: new Date(), resolvedById: userId, resolutionNote: note },

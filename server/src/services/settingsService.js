@@ -28,6 +28,7 @@ const DEFAULT_SETTINGS = {
   'infra.diskWarnPct': { value: 85, description: 'Disk usage % that raises an infrastructure alert' },
   'infra.backupMaxAgeHours': { value: 26, description: 'Alert when the last successful backup is older than N hours' },
   'company.name': { value: 'Mangesh Alloys', description: 'Company name shown in reports' },
+  'system.demoData': { value: false, description: 'Shows the "Development / demo data" banner. Set false after importing real data.' },
 };
 
 let cache = null;

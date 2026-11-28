@@ -1,0 +1,175 @@
+import { useState } from 'react';
+import { Link, NavLink, Outlet, useNavigate } from 'react-router-dom';
+import { useQuery, useQueryClient, useMutation } from '@tanstack/react-query';
+import clsx from 'clsx';
+import { Bell, CheckCheck, ChevronsLeft, ChevronsRight, KeyRound, LogOut, Menu, Moon, Sun, Wifi, WifiOff, X } from 'lucide-react';
+import { NAV } from './navigation';
+import { useAuth } from '../context/AuthContext';
+import { useTheme } from '../context/ThemeContext';
+import { useSocketStatus } from '../context/SocketContext';
+import { get, post } from '../services/api';
+import { Modal } from '../components/ui/Modal';
+import { SeverityBadge } from '../components/ui/Badge';
+import { EmptyState } from '../components/ui/Feedback';
+import { ago } from '../utils/format';
+import { ChangePasswordForm } from '../pages/auth/ChangePassword';
+
+function Brand({ collapsed }) {
+  return (
+    <Link to="/" className="flex h-14 items-center gap-2.5 px-4">
+      <span className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-brand-800 text-molten-400 shadow-inner ring-1 ring-white/10">
+        <svg viewBox="0 0 32 32" className="size-5"><path d="M7 24V8l9 9 9-9v16" fill="none" stroke="currentColor" strokeWidth="3.2" strokeLinecap="round" strokeLinejoin="round" /></svg>
+      </span>
+      {!collapsed && (
+        <span className="leading-tight">
+          <span className="block text-[13px] font-semibold tracking-tight text-white">Mangesh Alloys</span>
+          <span className="block text-[10px] font-medium uppercase tracking-[0.14em] text-brand-300">Foundry ERP</span>
+        </span>
+      )}
+    </Link>
+  );
+}
+
+function Sidebar({ collapsed, onNavigate }) {
+  const { can } = useAuth();
+  return (
+    <nav className="flex-1 overflow-y-auto px-2 pb-4">
+      {NAV.map((sec) => {
+        const items = sec.items.filter((i) => !i.perms.length || can(...i.perms));
+        if (!items.length) return null;
+        return (
+          <div key={sec.section} className="mt-4">
+            {!collapsed && <div className="mb-1 px-3 text-[10px] font-semibold uppercase tracking-[0.12em] text-brand-300/60">{sec.section}</div>}
+            {items.map(({ to, label, icon: Icon, end }) => (
+              <NavLink key={to} to={to} end={end} onClick={onNavigate} title={collapsed ? label : undefined}
+                className={({ isActive }) => clsx('group mb-0.5 flex items-center gap-2.5 rounded-lg px-3 py-2 text-[13px] font-medium transition',
+                  isActive ? 'bg-white/10 text-white shadow-[inset_2px_0_0_var(--color-molten-500)]' : 'text-brand-100/75 hover:bg-white/5 hover:text-white', collapsed && 'justify-center px-0')}>
+                <Icon className="size-4 shrink-0" />
+                {!collapsed && <span className="truncate">{label}</span>}
+              </NavLink>
+            ))}
+          </div>
+        );
+      })}
+    </nav>
+  );
+}
+
+function NotificationPanel({ open, onClose }) {
+  const qc = useQueryClient();
+  const navigate = useNavigate();
+  const q = useQuery({ queryKey: ['notifications', 'panel'], queryFn: () => get('/notifications', { pageSize: 25 }), enabled: open });
+  const readAll = useMutation({ mutationFn: () => post('/notifications/read-all'), onSuccess: () => qc.invalidateQueries({ queryKey: ['notifications'] }) });
+  const read = useMutation({ mutationFn: (ids) => post('/notifications/read', { ids }), onSuccess: () => qc.invalidateQueries({ queryKey: ['notifications'] }) });
+  return (
+    <Modal open={open} onClose={onClose} side size="sm" title="Notifications" subtitle={q.data ? `${q.data.unread} unread` : undefined}>
+      <div className="-mx-5 -my-4">
+        <div className="flex justify-between border-b border-slate-100 px-5 py-2 dark:border-slate-800">
+          <button type="button" className="text-xs font-medium text-brand-700 hover:underline dark:text-brand-300" onClick={() => { onClose(); navigate('/notifications'); }}>Open alert centre</button>
+          <button type="button" className="inline-flex items-center gap-1 text-xs font-medium text-slate-600 hover:text-slate-900 dark:text-slate-300" onClick={() => readAll.mutate()}><CheckCheck className="size-3.5" />Mark all read</button>
+        </div>
+        {q.data?.data?.length === 0 && <EmptyState icon={Bell} title="You're all caught up" />}
+        <ul className="divide-soft">
+          {q.data?.data?.map((n) => (
+            <li key={n.id} className={clsx('cursor-pointer px-5 py-3 hover:bg-slate-50 dark:hover:bg-slate-800/50', !n.readAt && 'bg-brand-50/40 dark:bg-brand-950/20')}
+              onClick={() => { if (!n.readAt) read.mutate([n.id]); if (n.link) { onClose(); navigate(n.link); } }}>
+              <div className="flex items-start justify-between gap-2">
+                <p className="text-[13px] font-semibold text-slate-800 dark:text-slate-100">{n.title}</p>
+                <SeverityBadge severity={n.severity} />
+              </div>
+              <p className="mt-0.5 text-xs text-slate-600 dark:text-slate-400">{n.message}</p>
+              <p className="mt-1 text-[11px] text-slate-400">{n.category} · {ago(n.createdAt)}</p>
+            </li>
+          ))}
+        </ul>
+      </div>
+    </Modal>
+  );
+}
+
+export function AppLayout() {
+  const { user, logout } = useAuth();
+  const { theme, toggle } = useTheme();
+  const { connected } = useSocketStatus();
+  const [collapsed, setCollapsed] = useState(() => localStorage.getItem('erp.nav') === 'collapsed');
+  const [mobile, setMobile] = useState(false);
+  const [notifOpen, setNotifOpen] = useState(false);
+  const [menu, setMenu] = useState(false);
+  const [pwOpen, setPwOpen] = useState(false);
+  const unread = useQuery({ queryKey: ['notifications', 'count'], queryFn: () => get('/notifications', { pageSize: 1, unread: 'true' }), refetchInterval: 120000 });
+  const toggleCollapsed = () => { localStorage.setItem('erp.nav', collapsed ? 'open' : 'collapsed'); setCollapsed(!collapsed); };
+
+  return (
+    <div className="flex h-full">
+      {/* desktop sidebar */}
+      <aside className={clsx('hidden shrink-0 flex-col bg-brand-900 transition-[width] duration-200 lg:flex dark:bg-[#0a1424]', collapsed ? 'w-16' : 'w-60')}>
+        <Brand collapsed={collapsed} />
+        <Sidebar collapsed={collapsed} />
+        <button type="button" onClick={toggleCollapsed} className="flex h-10 items-center justify-center gap-2 border-t border-white/5 text-xs text-brand-200/60 hover:text-white">
+          {collapsed ? <ChevronsRight className="size-4" /> : <><ChevronsLeft className="size-4" />Collapse</>}
+        </button>
+      </aside>
+      {/* mobile sidebar */}
+      {mobile && (
+        <div className="fixed inset-0 z-40 lg:hidden">
+          <div className="absolute inset-0 bg-slate-950/50" onClick={() => setMobile(false)} />
+          <aside className="absolute inset-y-0 left-0 flex w-64 flex-col bg-brand-900">
+            <div className="flex items-center justify-between pr-2"><Brand /><button type="button" onClick={() => setMobile(false)} className="p-2 text-brand-200"><X className="size-5" /></button></div>
+            <Sidebar onNavigate={() => setMobile(false)} />
+          </aside>
+        </div>
+      )}
+
+      <div className="flex min-w-0 flex-1 flex-col">
+        <header className="flex h-14 shrink-0 items-center gap-3 border-b border-slate-200 bg-white/80 px-4 backdrop-blur dark:border-slate-800 dark:bg-slate-900/80">
+          <button type="button" className="rounded-lg p-1.5 text-slate-500 hover:bg-slate-100 lg:hidden" onClick={() => setMobile(true)}><Menu className="size-5" /></button>
+          <div className="hidden min-w-0 items-center gap-2 text-xs text-slate-500 sm:flex">
+            <span className="font-medium text-slate-700 dark:text-slate-300">{user?.department?.name || 'All departments'}</span>
+            <span className="text-slate-300">·</span>
+            <span>{user?.role?.name}</span>
+          </div>
+          <div className="ml-auto flex items-center gap-1">
+            <span title={connected ? 'Live updates connected' : 'Live updates disconnected — data refreshes on navigation'} className={clsx('mr-1 hidden items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-medium sm:inline-flex', connected ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950/50 dark:text-emerald-400' : 'bg-slate-100 text-slate-500 dark:bg-slate-800')}>
+              {connected ? <Wifi className="size-3" /> : <WifiOff className="size-3" />}{connected ? 'Live' : 'Offline'}
+            </span>
+            <button type="button" onClick={toggle} className="rounded-lg p-2 text-slate-500 hover:bg-slate-100 hover:text-slate-900 dark:hover:bg-slate-800 dark:hover:text-white" title="Toggle dark mode">
+              {theme === 'dark' ? <Sun className="size-4" /> : <Moon className="size-4" />}
+            </button>
+            <button type="button" onClick={() => setNotifOpen(true)} className="relative rounded-lg p-2 text-slate-500 hover:bg-slate-100 hover:text-slate-900 dark:hover:bg-slate-800 dark:hover:text-white" title="Notifications">
+              <Bell className="size-4" />
+              {unread.data?.unread > 0 && <span className="absolute right-1 top-1 flex min-w-4 items-center justify-center rounded-full bg-molten-500 px-1 text-[10px] font-bold text-white">{unread.data.unread > 99 ? '99+' : unread.data.unread}</span>}
+            </button>
+            <div className="relative ml-1">
+              <button type="button" onClick={() => setMenu((m) => !m)} className="flex items-center gap-2 rounded-lg py-1 pl-1 pr-2 hover:bg-slate-100 dark:hover:bg-slate-800">
+                <span className="flex size-7 items-center justify-center rounded-full bg-brand-100 text-xs font-semibold text-brand-800 dark:bg-brand-900 dark:text-brand-200">{user?.fullName?.split(' ').map((s) => s[0]).slice(0, 2).join('')}</span>
+                <span className="hidden text-left text-xs leading-tight md:block"><span className="block font-semibold text-slate-800 dark:text-slate-100">{user?.fullName}</span><span className="text-slate-500">{user?.username}</span></span>
+              </button>
+              {menu && (
+                <div className="absolute right-0 z-30 mt-1 w-52 rounded-xl border border-slate-200 bg-white p-1 shadow-xl dark:border-slate-700 dark:bg-slate-900" onMouseLeave={() => setMenu(false)}>
+                  <button type="button" onClick={() => { setMenu(false); setPwOpen(true); }} className="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-sm text-slate-700 hover:bg-slate-50 dark:text-slate-200 dark:hover:bg-slate-800"><KeyRound className="size-4" />Change password</button>
+                  <button type="button" onClick={logout} className="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-sm text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/40"><LogOut className="size-4" />Sign out</button>
+                </div>
+              )}
+            </div>
+          </div>
+        </header>
+        <DemoBanner />
+        <main className="min-h-0 flex-1 overflow-y-auto">
+          <div className="mx-auto max-w-[1600px] px-4 py-5 sm:px-6">
+            <Outlet />
+          </div>
+        </main>
+      </div>
+      <NotificationPanel open={notifOpen} onClose={() => setNotifOpen(false)} />
+      <Modal open={pwOpen || !!user?.mustChangePassword} onClose={() => !user?.mustChangePassword && setPwOpen(false)} title="Change password" size="sm" subtitle={user?.mustChangePassword ? 'Your password must be changed before continuing.' : undefined}>
+        <ChangePasswordForm onDone={() => setPwOpen(false)} />
+      </Modal>
+    </div>
+  );
+}
+
+function DemoBanner() {
+  const q = useQuery({ queryKey: ['meta', 'info'], queryFn: () => get('/meta'), staleTime: 600000, retry: false });
+  if (!q.data?.demoData) return null;
+  return <div className="shrink-0 bg-molten-50 px-4 py-1 text-center text-[11px] font-medium text-molten-700 dark:bg-molten-700/20 dark:text-molten-400">Development / demo data — all customers, vendors, items and employees shown are fictional.</div>;
+}

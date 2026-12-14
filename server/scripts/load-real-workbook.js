@@ -23,6 +23,9 @@ const { PERMISSIONS, ROLES, DEPARTMENTS, ALL_PERMISSIONS } = require('../src/con
 const { DEFAULT_SETTINGS } = require('../src/services/settingsService');
 const { hashPassword } = require('../src/services/authService');
 const importer = require('../src/services/import/importService');
+const inventory = require('../src/services/inventoryService');
+const XLSX = require('xlsx');
+const { nameKey } = require('../src/utils/normalize');
 
 const file = process.argv[2];
 if (!file || !fs.existsSync(file)) { console.error('Usage: node scripts/load-real-workbook.js "<workbook.xlsx>" --wipe-demo'); process.exit(1); }
@@ -39,7 +42,7 @@ const PLAN = [
   ['rm-used', 'RM USED', { fixHeatCodes: true }],
   ['customer-pos', 'po2', { skipNoPoNumber: true, closedAsClosed: true, createMissingMasters: true }],
   ['production-history', 'PRODUCTION', { fixHeatCodes: true }],
-  ['rejection-details', 'REJECTION', { fixHeatCodes: true }],
+  ['rejection-details', 'REJECTION', { fixHeatCodes: false }],
   ['dispatch-history', 'DISPATCH', { createMissingMasters: true }],
 ];
 
@@ -90,6 +93,27 @@ async function main() {
     const row = { target, sheet, batch: b.id, rows: pv.summary.total, success: b.successRows, failed: b.failedRows, skipped: b.skippedRows, sec: Math.round((Date.now() - t0) / 1000) };
     report.push(row);
     console.log(`✓ ${target.padEnd(20)} ${sheet.padEnd(18)} batch #${b.id}: ${b.successRows} ok, ${b.failedRows} failed, ${b.skippedRows} skipped  (${row.sec}s)\n    mapping: ${mapped}`);
+  }
+  // The workbook's RM STOCK sheet = physical count on 31-10-2026 + inward − used after it.
+  // Post that count as an approved physical verification so ERP stock follows the same basis.
+  const wb = XLSX.read(buffer, { dense: true, cellDates: false });
+  const stockSheet = wb.SheetNames.find((s) => s.trim().toUpperCase() === 'RM STOCK NEW');
+  if (stockSheet) {
+    const rows = XLSX.utils.sheet_to_json(wb.Sheets[stockSheet], { header: 1, defval: null });
+    const hdr = rows.findIndex((r) => r && String(r[0] || '').trim().toUpperCase() === 'MATERIAL');
+    const col = rows[hdr].findIndex((h) => /PHYSICAL STOCK \d/i.test(String(h || '')));
+    const date = new Date(Date.UTC(+String(rows[hdr][col]).match(/(\d{4})$/)[1], +String(rows[hdr][col]).match(/-(\d{2})-/)[1] - 1, +String(rows[hdr][col]).match(/(\d{2})-/)[1]));
+    const mats = new Map((await prisma.material.findMany()).map((m) => [m.nameKey, m]));
+    const lines = []; const missing = [];
+    for (const r of rows.slice(hdr + 1)) {
+      if (!r?.[0] || typeof r[col] !== 'number') continue;
+      const m = mats.get(nameKey(r[0]));
+      if (m) lines.push({ materialId: m.id, physicalQty: r[col], remarks: 'From workbook RM STOCK New' }); else missing.push(r[0]);
+    }
+    const v = await inventory.createVerification(ctx, { verificationDate: date, remarks: `Physical stock as on ${date.toISOString().slice(0, 10)} from workbook sheet "${stockSheet}"`, postAdjustments: true, lines });
+    await inventory.decideVerification(ctx, v.id, true, 'Physical count supplied in company workbook');
+    console.log(`✓ physical stock ${date.toISOString().slice(0, 10)}: ${lines.length} materials adjusted (${v.verificationNo})${missing.length ? `; not in RM MASTER: ${missing.join(', ')}` : ''}`);
+    report.push({ target: 'physical-stock', sheet: stockSheet, verification: v.verificationNo, materials: lines.length, missing });
   }
   await prisma.$executeRawUnsafe('REFRESH MATERIALIZED VIEW reporting.mv_monthly_summary').catch(() => {});
   fs.writeFileSync(path.join(env.uploadDir, 'real-load-report.json'), JSON.stringify(report, null, 2));

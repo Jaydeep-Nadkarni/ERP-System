@@ -11,10 +11,15 @@ const { exportIfRequested, exportQuery, ctxOf } = require('./helpers');
 // ───── production entries ─────
 router.get('/entries', requirePermission('production.view'), asyncHandler(async (req, res) => {
   const r = await svc.listEntries(exportQuery(req));
+  const S = (k) => (x) => x.sheet[k];
   if (await exportIfRequested(req, res, r.data, { name: 'Production', columns: [
-    { header: 'Entry', key: 'entryNo' }, { header: 'Date', key: 'entryDate' }, { header: 'Shift', key: 'shift' }, { header: 'HEAT NUMBER', get: (x) => x.heat?.heatNo }, { header: 'ITEM', get: (x) => x.item.name },
-    { header: 'CUSTOMER', get: (x) => x.item.customer?.name }, { header: 'PO_NUMBER', get: (x) => x.poLine?.po.poNumber }, { header: 'QTY', key: 'qty' }, { header: 'UNIT WEIGHT', key: 'unitWeight' },
-    { header: 'WEIGHT', key: 'weight' }, { header: 'REJECTED', key: 'rejectedQty' }, { header: 'GOOD QTY', key: 'goodQty' }, { header: 'HM/MM', key: 'mouldingType' }, { header: 'Approval', key: 'status' }, { header: 'Record', key: 'recordStatus' },
+    { header: 'DATE', key: 'entryDate' }, { header: 'ITEM', get: (x) => x.item.name }, { header: 'HEAT NUMBER', get: S('heat') }, { header: 'PO NUMBER', get: S('poNumber') },
+    { header: 'QTY POURED', get: S('qtyPoured') }, { header: 'IN HOUSE REJ', get: S('inHouseRej') }, { header: 'CUSTOMER END REJ', get: S('customerEndRej') }, { header: 'TOTAL REJ', get: S('totalRej') },
+    { header: 'CUSTOMER', get: (x) => x.item.customer?.name }, { header: 'UNIT_WEIGHT', get: S('unitWeight') }, { header: 'BOX QUANTITY', get: S('boxQty') }, { header: 'BOX WEIGHT', get: S('boxWeight') },
+    { header: 'NO. OF CASTING', get: S('castings') }, { header: 'RR WEIGHT', get: S('rrWeight') }, { header: 'TOTAL RR WEIGHT', get: S('totalRrWeight') }, { header: 'BOX WEIGHT2', get: S('boxWeight2') },
+    { header: 'TOTAL WEIGHT', get: S('totalWeight') }, { header: 'INHOUSE_REJECTED_WEIGHT_(KG)', get: S('inHouseRejWeight') }, { header: 'INHOUSE_QC_OK', get: S('qcOk') },
+    { header: 'GOOD CASTING WT', get: S('goodCastingWeight') }, { header: 'REJECTION %', get: S('rejectionPct') }, { header: 'VENDOR REJECTION', get: S('vendorRej') },
+    { header: 'MM/HM', key: 'mouldingType' }, { header: 'MONTH', get: S('month') }, { header: 'Entry no.', key: 'entryNo' }, { header: 'Approval', key: 'status' },
   ] })) return;
   res.json(r);
 }));

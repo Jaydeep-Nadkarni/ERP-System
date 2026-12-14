@@ -121,7 +121,8 @@ Configurable values live in the `system_settings` table (Administration → Sett
 ## 6. Production
 
 * **BR-60** A production entry records date, shift, heat, item, (optional) PO line, quantity produced,
-  and weight. `Production weight = qty × item unit weight` (server-computed; snapshot of unit weight).
+  and weight. `Production weight = qty × item unit weight` (server-computed; snapshot of unit weight) is stored as the gross weight.
+  **All reported production weight counts good castings only** — `(castings − rejected) × unit weight` (company decision 2026-12-14); gross is available as `gross_weight`.
 * **BR-61** Monthly production plan (legacy `AMS`) lines: item, qty, unit weight, `total weight = qty ×
   unit weight`, priority (HIGH/MEDIUM/LOW), HM/MM. `Plan achievement % = actual ÷ planned × 100`.
 * **BR-62** Daily/monthly targets are stored in `production_targets` (weight and/or qty, optional

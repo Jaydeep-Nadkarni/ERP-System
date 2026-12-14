@@ -54,7 +54,7 @@ function ManagementDashboard() {
             <Card className="xl:col-span-2" title="Production vs dispatch" subtitle="Weight (kg) per period">
               {!d ? <LoadingBlock rows={4} /> : (
                 <TrendChart data={d.trend} granularity={d.granularity} unit="kg" dp={0}
-                  series={[{ key: 'production', name: 'Produced', type: 'area' }, { key: 'good', name: 'Good castings', type: 'line', dashed: true }, { key: 'dispatch', name: 'Dispatched', type: 'line' }]} />
+                  series={[{ key: 'production', name: 'Produced (good castings)', type: 'area' }, { key: 'dispatch', name: 'Dispatched', type: 'line' }]} />
               )}
             </Card>
             <Card title="Departments" subtitle="Status for the selected period" noPad>

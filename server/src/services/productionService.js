@@ -109,7 +109,7 @@ async function listEntries(q) {
     where.OR = [{ entryNo: s }, { item: { name: s } }, { heat: { heatNo: s } }, { poLine: { po: { poNumber: s } } }];
   }
   const include = {
-    item: { select: { id: true, name: true, code: true, customer: { select: { id: true, name: true } } } },
+    item: { select: { id: true, name: true, code: true, qtyPerBox: true, rrWeight: true, customer: { select: { id: true, name: true } } } },
     heat: { select: { id: true, heatNo: true } }, machine: { select: { id: true, name: true } },
     poLine: { select: { id: true, lineNo: true, po: { select: { id: true, poNumber: true } } } },
     inspections: { where: { recordStatus: 'ACTIVE' }, select: { inspectedQty: true, rejectedQty: true } },
@@ -118,10 +118,41 @@ async function listEntries(q) {
     prisma.productionEntry.findMany({ where, include, orderBy: [{ entryDate: 'desc' }, { id: 'desc' }], skip: paging.skip, take: paging.take }),
     prisma.productionEntry.count({ where }),
   ]);
+  // Customer-end / vendor rejections are matched like the company sheet: same heat + same item (REJECTION register)
+  const heatIds = [...new Set(rows.map((r) => r.heatId).filter(Boolean))];
+  const other = heatIds.length ? await prisma.qualityInspection.groupBy({
+    by: ['heatId', 'itemId', 'stage'], where: { heatId: { in: heatIds }, stage: { in: ['CUSTOMER_END', 'VENDOR'] }, recordStatus: 'ACTIVE' }, _sum: { rejectedQty: true },
+  }) : [];
+  const otherRej = new Map(other.map((o) => [`${o.heatId}|${o.itemId}|${o.stage}`, D(o._sum.rejectedQty || 0)]));
   return paged(rows.map((r) => {
     const rejected = r.inspections.reduce((a, i) => a.plus(i.rejectedQty), D(0));
     const inspected = r.inspections.reduce((a, i) => a.plus(i.inspectedQty), D(0));
-    return { ...r, inspectedQty: inspected, rejectedQty: rejected, goodQty: D(r.qty).minus(rejected), goodWeight: D(r.qty).minus(rejected).times(r.unitWeight), uninspectedQty: D(r.qty).minus(inspected) };
+    const qty = D(r.qty); const uw = D(r.unitWeight);
+    const boxes = r.boxes ?? null;
+    const boxQty = boxes ? qty.div(boxes) : D(r.item.qtyPerBox || 1);
+    const rr = r.item.rrWeight !== null ? D(r.item.rrWeight) : null;
+    const customerEndRej = r.heatId ? otherRej.get(`${r.heatId}|${r.itemId}|CUSTOMER_END`) || D(0) : D(0);
+    const vendorRej = r.heatId ? otherRej.get(`${r.heatId}|${r.itemId}|VENDOR`) || D(0) : D(0);
+    const good = qty.minus(rejected);
+    // sheet columns: BOX WEIGHT = unit wt × box qty; BOX WEIGHT2 = box weight + RR; TOTAL WEIGHT = BOX WEIGHT2 × qty poured
+    const boxWeight = uw.times(boxQty);
+    const boxWeight2 = rr !== null ? boxWeight.plus(rr) : boxWeight;
+    const poured = boxes ?? (boxQty.gt(0) ? qty.div(boxQty) : null);
+    return {
+      ...r, inspectedQty: inspected, rejectedQty: rejected, goodQty: good, goodWeight: good.times(uw), uninspectedQty: qty.minus(inspected),
+      sheet: {
+        poNumber: r.poLine?.po.poNumber || r.poRef || null,
+        heat: r.heat?.heatNo || (/^Opening stock/.test(r.remarks || '') ? 'stock' : null),
+        qtyPoured: poured !== null ? num(poured, 3) : null,
+        inHouseRej: num(rejected), customerEndRej: num(customerEndRej), totalRej: num(rejected.plus(customerEndRej)),
+        unitWeight: num(uw), boxQty: num(boxQty, 3), boxWeight: num(boxWeight, 3), castings: num(qty),
+        rrWeight: rr !== null ? num(rr) : null, totalRrWeight: rr !== null && poured !== null ? num(rr.times(poured), 3) : null,
+        boxWeight2: num(boxWeight2, 3), totalWeight: poured !== null ? num(boxWeight2.times(poured), 3) : null,
+        inHouseRejWeight: num(rejected.times(uw), 3), qcOk: num(good), goodCastingWeight: num(good.times(uw), 3),
+        rejectionPct: qty.gt(0) ? num(rejected.div(qty).times(100), 2) : null, vendorRej: num(vendorRej),
+        month: dayjs.utc(r.entryDate).format('MMM-YYYY'),
+      },
+    };
   }), total, paging);
 }
 
@@ -184,8 +215,8 @@ async function planDetail(id) {
   const start = new Date(`${plan.month}-01T00:00:00.000Z`);
   const end = dayjs.utc(start).endOf('month').startOf('day').toDate();
   const actual = await prisma.$queryRaw`
-    SELECT item_id, SUM(qty) AS qty, SUM(weight) AS weight FROM production_entries
-    WHERE entry_date BETWEEN ${start} AND ${end} AND status = 'APPROVED' AND record_status = 'ACTIVE' GROUP BY item_id`;
+    SELECT item_id, SUM(qty) AS qty, SUM(weight) AS weight FROM reporting.fact_production
+    WHERE date BETWEEN ${start} AND ${end} GROUP BY item_id`;
   const act = new Map(actual.map((a) => [a.item_id, a]));
   const lines = plan.lines.map((l) => {
     const a = act.get(l.itemId);
@@ -357,7 +388,8 @@ async function evaluateProductionAlerts() {
   const target = await prisma.productionTarget.findFirst({ where: { periodType: 'MONTH', periodStart: monthStart, mouldingType: null } });
   const key = `PRODUCTION_BELOW_TARGET:month:${ymd(monthStart)}`;
   if (!target?.targetWeight) return alerts.resolve(key);
-  const agg = await prisma.productionEntry.aggregate({ where: { entryDate: { gte: monthStart, lte: t }, status: 'APPROVED', recordStatus: 'ACTIVE' }, _sum: { weight: true } });
+  const [g] = await prisma.$queryRaw`SELECT COALESCE(SUM(weight), 0) AS weight FROM reporting.fact_production WHERE date BETWEEN ${monthStart} AND ${t}`;
+  const agg = { _sum: { weight: g.weight } }; // good-casting weight
   const dayOfMonth = dayjs.utc(t).date();
   const daysInMonth = dayjs.utc(t).daysInMonth();
   const proRata = D(target.targetWeight).times(dayOfMonth).div(daysInMonth);

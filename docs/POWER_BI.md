@@ -36,7 +36,7 @@ on-premises data gateway.
 | `fact_inward` | inward | purchase value, GST, vendor, QC, payment |
 | `fact_price_history` | priced purchase | price trends, vendor comparison |
 | `fact_consumption` | consumption row | RM per heat / per period |
-| `fact_production` | production entry | qty, weight, rejected, good weight, HM/MM, heat |
+| `fact_production` | production entry | qty, weight (= good casting weight), rejected, good weight, gross_weight, HM/MM, heat |
 | `fact_quality_inspection` | inspection | rejection %, rejected weight |
 | `fact_rejection` | defect line | defect / root-cause Pareto |
 | `fact_dispatch` | dispatch batch line | dispatch weight, delay days, on-time flag |

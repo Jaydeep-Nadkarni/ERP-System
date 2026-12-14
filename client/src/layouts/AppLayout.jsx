@@ -117,7 +117,7 @@ export function AppLayout() {
       )}
 
       <div className="flex min-w-0 flex-1 flex-col">
-        <header className="flex h-14 shrink-0 items-center gap-3 border-b border-slate-200 bg-white/80 px-4 backdrop-blur dark:border-slate-800 dark:bg-slate-900/80">
+        <header className="relative z-30 flex h-14 shrink-0 items-center gap-3 border-b border-slate-200 bg-white/80 px-4 backdrop-blur dark:border-slate-800 dark:bg-slate-900/80">
           <button type="button" className="rounded-lg p-1.5 text-slate-500 hover:bg-slate-100 lg:hidden" onClick={() => setMobile(true)}><Menu className="size-5" /></button>
           <div className="hidden min-w-0 items-center gap-2 text-xs text-slate-500 sm:flex">
             <span className="font-medium text-slate-700 dark:text-slate-300">{user?.department?.name || 'All departments'}</span>

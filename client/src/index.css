@@ -27,18 +27,15 @@
 }
 
 :root {
-  --chart-3: #0f9d8a;
-  --chart-4: #8a63d2;
-  --chart-5: #d4a72c;
-  --chart-6: #c2416a;
+  /* Polychromatic chart palette — distinct hues, independent of the colour theme */
+  --chart-1: #2563eb; --chart-2: #f97316; --chart-3: #10b981; --chart-4: #8b5cf6;
+  --chart-5: #eab308; --chart-6: #ec4899; --chart-7: #06b6d4; --chart-8: #ef4444;
   --chart-grid: #e5e9f0;
   --chart-axis: #64748b;
 }
 .dark {
-  --chart-3: #14998a;
-  --chart-4: #9572e0;
-  --chart-5: #b38c22;
-  --chart-6: #d9567f;
+  --chart-1: #60a5fa; --chart-2: #fb923c; --chart-3: #34d399; --chart-4: #a78bfa;
+  --chart-5: #facc15; --chart-6: #f472b6; --chart-7: #22d3ee; --chart-8: #f87171;
   --chart-grid: #263247;
   --chart-axis: #94a3b8;
 }
@@ -76,8 +73,6 @@
   --a-50:#f0fdfa; --a-100:#ccfbf1; --a-400:#2dd4bf; --a-500:#14b8a6; --a-600:#0d9488; --a-700:#0f766e;
   --sidebar:#3f2419; --sidebar-dark:#1e110b;
 }
-:root { --chart-1: var(--b-600); --chart-2: var(--a-600); }
-.dark { --chart-1: var(--b-400); --chart-2: var(--a-500); }
 
 /* Dark mode: neutral surfaces tinted to match the colour theme (instead of the default navy slate) */
 :root, [data-theme="mangesh"] { --n-950:#0e0f0a; --n-900:#171812; --n-800:#25261d; --n-700:#3a3b30; --n-600:#57584b; }

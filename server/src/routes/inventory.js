@@ -142,4 +142,30 @@ router.get('/finished-goods', requireAnyPermission('inventory.view', 'dispatch.v
   res.json(rows);
 }));
 
+// ───── closing stock statement (RM + castings, editable) ─────
+const closing = require('../services/closingStockService');
+const csRm = z.object({ materialId: idOpt(), name: z.string().trim().max(150), openingQty: decOpt({ allowNegative: true }), inwardQty: decOpt({ allowNegative: true }), usedQty: decOpt({ allowNegative: true }), physicalQty: decOpt({ allowNegative: true }), rate: decOpt(), remarks: strOpt() });
+const csCast = z.object({ itemId: idOpt(), name: z.string().trim().max(150), customer: strOpt(), qty: decOpt({ allowNegative: true }), unitWeight: decOpt(), remarks: strOpt() });
+const csBody = z.object({ asOn: z.string().regex(/^\d{4}-\d{2}-\d{2}$/), castingRatePerKg: dec(), remarks: strOpt(), rmLines: z.array(csRm).max(500), castingLines: z.array(csCast).max(1000) });
+const csEdit = requirePermission('inventory.verify.create');
+router.get('/closing-stock', view, asyncHandler(async (_req, res) => res.json(await closing.list())));
+router.get('/closing-stock/prefill', csEdit, asyncHandler(async (req, res) => res.json(await closing.prefill(String(req.query.asOn || '')))));
+router.get('/closing-stock/masters', view, asyncHandler(async (_req, res) => res.json({
+  materials: await prisma.material.findMany({ where: { deletedAt: null }, select: { id: true, name: true, uom: { select: { code: true } } }, orderBy: { name: 'asc' } }),
+  items: (await prisma.item.findMany({ where: { deletedAt: null }, select: { id: true, name: true, unitWeight: true, customer: { select: { name: true } } }, orderBy: { name: 'asc' } }))
+    .map((i) => ({ id: i.id, name: i.name, unitWeight: Number(i.unitWeight), customer: i.customer?.name || null })),
+})));
+router.get('/closing-stock/:id', view, asyncHandler(async (req, res) => res.json(await closing.get(req.params.id))));
+router.get('/closing-stock/:id/export', view, asyncHandler(async (req, res) => {
+  const { buffer, fileName } = await closing.exportXlsx(req.params.id);
+  res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+  res.setHeader('Content-Disposition', `attachment; filename="${fileName}"`);
+  res.send(buffer);
+}));
+router.post('/closing-stock', csEdit, validate(csBody), asyncHandler(async (req, res) => res.status(201).json(await closing.save(ctxOf(req), null, req.body))));
+router.put('/closing-stock/:id', csEdit, validate(csBody), asyncHandler(async (req, res) => res.json(await closing.save(ctxOf(req), req.params.id, req.body))));
+router.post('/closing-stock/:id/finalize', requirePermission('inventory.verify.approve'), validate(z.object({ postVerification: z.boolean().default(false) })), asyncHandler(async (req, res) => res.json(await closing.finalize(ctxOf(req), req.params.id, req.body))));
+router.post('/closing-stock/:id/reopen', requirePermission('inventory.verify.approve'), validate(z.object({ reason: z.string().trim().min(3) })), asyncHandler(async (req, res) => res.json(await closing.reopen(ctxOf(req), req.params.id, req.body.reason))));
+router.delete('/closing-stock/:id', csEdit, asyncHandler(async (req, res) => { await closing.remove(ctxOf(req), req.params.id); res.status(204).end(); }));
+
 module.exports = router;

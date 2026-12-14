@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { lazy, Suspense, useState } from 'react';
 import { Link, Navigate, Route, Routes, useNavigate, useParams } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import dayjs from 'dayjs';
@@ -19,6 +19,8 @@ import { DateRangePicker, useDateRange } from '../../components/ui/DateRange';
 import { TrendChart, BarList, Donut } from '../../components/charts/Charts';
 import { num, inr, date, compact, todayIso, qty as fq, titleCase } from '../../utils/format';
 
+const ClosingStock = lazy(() => import('./ClosingStock'));
+
 export default function Inventory() {
   return (
     <>
@@ -26,7 +28,7 @@ export default function Inventory() {
       <NavTabs items={[
         { to: '/inventory', label: 'Stock', icon: Boxes, end: true }, { to: 'statement', label: 'Stock statement', icon: FileSpreadsheet },
         { to: 'verification', label: 'Physical verification', icon: Scale }, { to: 'adjustments', label: 'Adjustments', icon: SlidersHorizontal },
-        { to: 'transfers', label: 'Transfers', icon: ArrowLeftRight }, { to: 'finished-goods', label: 'Finished goods', icon: PackageCheck },
+        { to: 'transfers', label: 'Transfers', icon: ArrowLeftRight }, { to: 'finished-goods', label: 'Finished goods', icon: PackageCheck }, { to: 'closing-stock', label: 'Closing stock', icon: ClipboardList },
         { to: 'analytics', label: 'Analytics', icon: BarChart3 },
       ]} />
       <Routes>
@@ -37,6 +39,7 @@ export default function Inventory() {
         <Route path="adjustments" element={<Adjustments />} />
         <Route path="transfers" element={<Transfers />} />
         <Route path="finished-goods" element={<FinishedGoods />} />
+        <Route path="closing-stock/*" element={<Suspense fallback={<LoadingBlock />}><ClosingStock /></Suspense>} />
         <Route path="analytics" element={<InventoryDashboard />} />
         <Route path="*" element={<Navigate to="/inventory" replace />} />
       </Routes>

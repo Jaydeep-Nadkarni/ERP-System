@@ -20,10 +20,12 @@ import { TrendChart, BarList, Donut } from '../../components/charts/Charts';
 import { num, kg, date, todayIso, pct } from '../../utils/format';
 import dayjs from 'dayjs';
 
+const sheetNum = (v, dp, strong) => (v === null || v === undefined ? <span className="text-slate-300">—</span> : Number(v) === 0 && dp > 0 ? <span className="text-slate-400">-</span> : <span className={strong ? 'font-semibold' : undefined}>{num(v, dp)}</span>);
+
 export default function Production() {
   return (
     <>
-      <PageHeader title="Production" subtitle="Daily production against heats and customer PO lines; weight is calculated from the item master" icon={Factory} />
+      <PageHeader title="Production" subtitle="Daily production against heats and customer PO lines; production weight counts good castings only (castings − rejection) × unit weight" icon={Factory} />
       <NavTabs items={[
         { to: 'entries', label: 'Production entries', icon: ClipboardList }, { to: 'plans', label: 'Monthly plan (AMS)', icon: CalendarRange },
         { to: 'pending', label: 'Pending production', icon: Hourglass }, { to: 'targets', label: 'Targets', icon: Target },
@@ -112,14 +114,26 @@ function Entries() {
         toolbar={<Segmented value={status} onChange={setStatus} options={[{ value: '', label: 'All' }, { value: 'PENDING', label: 'Awaiting approval' }, { value: 'APPROVED', label: 'Approved' }]} />}
         rowClassName={(r) => (r.recordStatus === 'REVERSED' ? 'opacity-50 line-through' : '')}
         columns={[
-          { key: 'entryNo', header: 'Entry' }, { key: 'entryDate', header: 'Date', cell: (r) => date(r.entryDate) }, { key: 'shift', header: 'Shift' },
-          { key: 'heat', header: 'Heat', accessor: (r) => r.heat?.heatNo }, { key: 'item', header: 'Item', accessor: (r) => r.item.name }, { key: 'customer', header: 'Customer', accessor: (r) => r.item.customer?.name },
-          { key: 'po', header: 'PO', accessor: (r) => r.poLine?.po.poNumber || '— stock —' },
-          { key: 'qty', header: 'Qty', align: 'right', cell: (r) => num(r.qty, 0) }, { key: 'weight', header: 'Weight', align: 'right', cell: (r) => kg(r.weight, 1) },
-          { key: 'rejectedQty', header: 'Rejected', align: 'right', cell: (r) => (r.rejectedQty ? <span className="text-rose-600">{num(r.rejectedQty, 0)}</span> : '0') },
-          { key: 'uninspectedQty', header: 'Not inspected', align: 'right', cell: (r) => num(r.uninspectedQty, 0), hidden: true },
-          { key: 'mouldingType', header: 'HM/MM', cell: (r) => <StatusBadge status={r.mouldingType} /> },
-          { key: 'status', header: 'Approval', cell: (r) => <StatusBadge status={r.recordStatus === 'REVERSED' ? 'REVERSED' : r.status} /> },
+          // same columns, order and formulas as the company PRODUCTION sheet
+          { key: 'entryDate', header: 'DATE', cell: (r) => date(r.entryDate) },
+          { key: 'item', header: 'ITEM', accessor: (r) => r.item.name, sortable: false },
+          { key: 'heat', header: 'HEAT NUMBER', accessor: (r) => r.sheet.heat, sortable: false },
+          { key: 'po', header: 'PO NUMBER', accessor: (r) => r.sheet.poNumber, sortable: false, cell: (r) => r.sheet.poNumber || <span className="text-slate-300">—</span> },
+          ...[
+            ['qtyPoured', 'QTY POURED', 0], ['inHouseRej', 'IN HOUSE REJ', 0], ['customerEndRej', 'CUSTOMER END REJ', 0], ['totalRej', 'TOTAL REJ', 0],
+          ].map(([k, h, dp]) => ({ key: k, header: h, align: 'right', sortable: false, accessor: (r) => r.sheet[k], cell: (r) => sheetNum(r.sheet[k], dp, k.includes('Rej') && r.sheet[k] > 0) })),
+          { key: 'customer', header: 'CUSTOMER', accessor: (r) => r.item.customer?.name, sortable: false },
+          ...[
+            ['unitWeight', 'UNIT_WEIGHT', 2], ['boxQty', 'BOX QUANTITY', 2], ['boxWeight', 'BOX WEIGHT', 2], ['castings', 'NO. OF CASTING', 0],
+            ['rrWeight', 'RR WEIGHT', 2], ['totalRrWeight', 'TOTAL RR WEIGHT', 2], ['boxWeight2', 'BOX WEIGHT2', 2], ['totalWeight', 'TOTAL WEIGHT', 2],
+            ['inHouseRejWeight', 'INHOUSE_REJECTED_WEIGHT_(KG)', 2], ['qcOk', 'INHOUSE_QC_OK', 2], ['goodCastingWeight', 'GOOD CASTING WT', 2],
+            ['rejectionPct', 'REJECTION %', 2], ['vendorRej', 'VENDOR REJECTION', 0],
+          ].map(([k, h, dp]) => ({ key: k, header: h, align: 'right', sortable: false, accessor: (r) => r.sheet[k], cell: (r) => sheetNum(r.sheet[k], dp, k === 'goodCastingWeight') })),
+          { key: 'mouldingType', header: 'MM/HM', cell: (r) => <StatusBadge status={r.mouldingType} /> },
+          { key: 'month', header: 'MONTH', accessor: (r) => r.sheet.month, sortable: false },
+          { key: 'entryNo', header: 'Entry no.', hidden: true },
+          { key: 'shift', header: 'Shift', hidden: true },
+          { key: 'status', header: 'Approval', hidden: true, cell: (r) => <StatusBadge status={r.recordStatus === 'REVERSED' ? 'REVERSED' : r.status} /> },
           { key: 'act', header: '', sortable: false, cell: (r) => r.recordStatus === 'ACTIVE' && (
             <div className="flex justify-end gap-1">
               {r.status === 'PENDING' && canApprove && <><Button size="xs" variant="ghost" onClick={() => decide.mutate({ id: r.id, approve: false })}>Reject</Button><Button size="xs" variant="primary" onClick={() => decide.mutate({ id: r.id, approve: true })}>Approve</Button></>}

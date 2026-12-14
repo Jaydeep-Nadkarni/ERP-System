@@ -22,18 +22,18 @@ function normalizeHeatCode(heatNo, date) {
   const letter = LETTERS[date.getUTCMonth()];
   const yy = String(date.getUTCFullYear() % 100).padStart(2, '0');
 
-  let m = /^(\d{1,2})([A-Za-z])(\d{2})-(\d+)$/.exec(raw);
+  let m = /^(\d{1,2})([A-Za-z])(\d{2})(-\d+)?$/.exec(raw); // RM USED writes the day heat without the -NN sequence
   if (m) {
     const [, d, l, y, seq] = m;
     if (Number(d) === day && y === yy && l.toUpperCase() !== letter) {
-      const fixed = `${d}${letter}${y}-${seq}`;
+      const fixed = `${d}${letter}${y}${seq || ''}`;
       return { heatNo: fixed, changed: true, note: `Heat ${raw} → ${fixed} (month letter corrected to match ${date.toISOString().slice(0, 10)})` };
     }
     if (l !== l.toUpperCase() && Number(d) === day && y === yy) return { heatNo: raw.toUpperCase(), changed: true, note: `Heat ${raw} → ${raw.toUpperCase()}` };
     const ok = Number(d) === day && l.toUpperCase() === letter && y === yy;
     return ok ? { heatNo: raw, changed: false } : { heatNo: raw, changed: false, mismatch: true, note: `Heat ${raw} does not match entry date ${date.toISOString().slice(0, 10)} — kept as typed` };
   }
-  m = /^(\d{1,2})(\d{2})-(\d+)$/.exec(raw); // month letter missing, e.g. 2926-01
+  m = /^(\d{1,2})(\d{2})-(\d+)$/.exec(raw); // month letter missing, e.g. 2926-01 (needs the -NN to be unambiguous)
   if (m && Number(m[1]) === day && m[2] === yy) {
     const fixed = `${m[1]}${letter}${m[2]}-${m[3]}`;
     return { heatNo: fixed, changed: true, note: `Heat ${raw} → ${fixed} (missing month letter added)` };

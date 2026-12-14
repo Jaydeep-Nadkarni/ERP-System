@@ -226,12 +226,17 @@ JOIN materials m ON m.id = p.material_id
 LEFT JOIN vendors v ON v.id = p.vendor_id
 WHERE p.is_active;
 
-CREATE OR REPLACE VIEW reporting.fact_production AS
+-- weight = GOOD casting weight (castings − rejected) × unit weight; gross_weight = all castings poured
+DROP MATERIALIZED VIEW IF EXISTS reporting.mv_monthly_summary;
+DROP VIEW IF EXISTS reporting.fact_production;
+CREATE VIEW reporting.fact_production AS
 SELECT pe.id AS production_id, pe.entry_no, pe.entry_date AS date, pe.shift, h.heat_no, pe.item_id, i.name AS item,
-       i.customer_id, pe.po_line_id, pe.qty, pe.unit_weight, pe.weight, pe.moulding_type AS hm_mm,
+       i.customer_id, pe.po_line_id, pe.qty, pe.unit_weight,
+       ((pe.qty - COALESCE(q.rejected_qty, 0)) * pe.unit_weight)::numeric(16,3) AS weight, pe.moulding_type AS hm_mm,
        COALESCE(q.rejected_qty, 0) AS rejected_qty,
        pe.qty - COALESCE(q.rejected_qty, 0) AS good_qty,
-       (pe.qty - COALESCE(q.rejected_qty, 0)) * pe.unit_weight AS good_weight
+       ((pe.qty - COALESCE(q.rejected_qty, 0)) * pe.unit_weight)::numeric(16,3) AS good_weight,
+       pe.weight AS gross_weight
 FROM production_entries pe
 JOIN items i ON i.id = pe.item_id
 LEFT JOIN heats h ON h.id = pe.heat_id

@@ -4,7 +4,7 @@ import { EmptyState } from '../ui/Feedback';
 import { num } from '../../utils/format';
 
 /** Categorical colours in fixed order (validated palette, light + dark). */
-export const SERIES = ['var(--chart-1)', 'var(--chart-2)', 'var(--chart-3)', 'var(--chart-4)', 'var(--chart-5)', 'var(--chart-6)'];
+export const SERIES = ['var(--chart-1)', 'var(--chart-2)', 'var(--chart-3)', 'var(--chart-4)', 'var(--chart-5)', 'var(--chart-6)', 'var(--chart-7)', 'var(--chart-8)'];
 const axis = { stroke: 'var(--chart-axis)', fontSize: 11, tickLine: false, axisLine: false };
 
 export const dateTick = (granularity) => (v) => {
@@ -63,7 +63,7 @@ export function TrendChart({ data, series, height = 260, unit, granularity = 'da
 }
 
 /** Horizontal ranked bars (top items, defects, vendors…). One measure, one colour. */
-export function BarList({ data, labelKey, valueKey, unit, height, color = SERIES[0], onSelect, dp = 1, max = 12 }) {
+export function BarList({ data, labelKey, valueKey, unit, height, color, onSelect, dp = 1, max = 12 }) {
   const rows = (data || []).slice(0, max);
   if (!rows.length) return <EmptyState title="No data in this period" className="py-8" />;
   return (
@@ -72,9 +72,11 @@ export function BarList({ data, labelKey, valueKey, unit, height, color = SERIES
         <XAxis type="number" hide />
         <YAxis type="category" dataKey={labelKey} {...axis} width={150} tick={{ fontSize: 11, fill: 'var(--chart-axis)' }} tickFormatter={(v) => (String(v).length > 22 ? `${String(v).slice(0, 21)}…` : v)} />
         <Tooltip content={<ChartTooltip unit={unit} dp={dp} />} cursor={{ fill: 'var(--chart-grid)', opacity: 0.5 }} />
-        <Bar dataKey={valueKey} name={unit ? `Value (${unit})` : 'Value'} fill={color} radius={[0, 4, 4, 0]} maxBarSize={18}
+        <Bar dataKey={valueKey} name={unit ? `Value (${unit})` : 'Value'} fill={color || SERIES[0]} radius={[0, 4, 4, 0]} maxBarSize={18}
           label={{ position: 'right', fontSize: 11, fill: 'var(--chart-axis)', formatter: (v) => num(v, dp) }}
-          onClick={onSelect ? (d) => onSelect(d.payload || d) : undefined} cursor={onSelect ? 'pointer' : undefined} />
+          onClick={onSelect ? (d) => onSelect(d.payload || d) : undefined} cursor={onSelect ? 'pointer' : undefined}>
+          {!color && rows.map((_, i) => <Cell key={i} fill={SERIES[i % SERIES.length]} />)}
+        </Bar>
       </BarChart>
     </ResponsiveContainer>
   );

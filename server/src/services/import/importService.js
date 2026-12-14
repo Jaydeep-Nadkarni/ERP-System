@@ -427,7 +427,12 @@ async function validateBusiness(targetKey, rec, options, L, seen) {
     case 'rejection-details': {
       const item = needRef(rec, L.items, v.item, 'Item', options, null);
       if (!item) return;
-      fixHeat(rec, options);
+      // REJECTION dates are inspection dates (often days after pouring), so the heat code is not
+      // checked against them. Matching tries the heat as typed and its month-corrected form.
+      if (v.heatNo) {
+        const alt = normalizeHeatCode(v.heatNo, v.date);
+        rec.calc.heatCandidates = [...new Set([String(v.heatNo).trim(), alt.heatNo])];
+      }
       if (!v.qty || D(v.qty).lte(0)) { rec.status = 'SKIP'; rec.messages.push('Rejected quantity is 0'); return; }
       const t = nameKey(v.type);
       rec.calc.stage = t.startsWith('VENDOR') ? 'VENDOR' : t.startsWith('CUSTOMER') ? 'CUSTOMER_END' : 'FINAL';
@@ -672,7 +677,7 @@ async function processRow(tx, ctx, target, rec, opts, L, batchId, records, poGro
       const boxes = v.boxesPoured !== null && Number.isInteger(Number(v.boxesPoured)) ? Number(v.boxesPoured) : null;
       const e = await tx.productionEntry.create({
         data: {
-          entryNo: await nextDocNo(tx, 'PRD', v.date), entryDate: v.date, heatId, itemId: item.id, poLineId: rec.calc.poLineId || null,
+          entryNo: await nextDocNo(tx, 'PRD', v.date), entryDate: v.date, heatId, itemId: item.id, poLineId: rec.calc.poLineId || null, poRef: !rec.calc.poLineId && v.poNumber ? String(v.poNumber).trim().slice(0, 60) : null,
           qty, unitWeight: uw, weight: qty.times(uw).toDecimalPlaces(3), mouldingType: v.mouldingType || item.mouldingType, boxes,
           status: 'APPROVED', approvedById: ctx.user.id, approvedAt: new Date(), remarks: notes.join('; ') || null, importBatchId: batchId, createdById: ctx.user.id,
         },
@@ -695,7 +700,7 @@ async function processRow(tx, ctx, target, rec, opts, L, batchId, records, poGro
         // rejection larger than this pour (castings from earlier pours rejected now) — keep the workbook total
         const qx = await tx.qualityInspection.create({
           data: {
-            inspectionNo: await nextDocNo(tx, 'QCI', v.date), inspectionDate: v.date, itemId: item.id, heatId, stage: 'FINAL',
+            inspectionNo: await nextDocNo(tx, 'QCI', v.date), inspectionDate: v.date, productionEntryId: e.id, itemId: item.id, heatId, stage: 'FINAL',
             inspectedQty: 0, acceptedQty: 0, rejectedQty: excess, unitWeight: uw, rejectedWeight: excess.times(uw).toDecimalPlaces(3),
             remarks: `Rejection exceeding castings of ${e.entryNo} (workbook row ${rec.rowNumber})`, createdById: ctx.user.id,
           },
@@ -733,13 +738,22 @@ async function processRow(tx, ctx, target, rec, opts, L, batchId, records, poGro
       if (rec.calc.stage === 'FINAL') {
         const near = { gte: addDays(v.date, -3), lte: addDays(v.date, 3) };
         const where = { itemId: item.id, stage: 'FINAL', recordStatus: 'ACTIVE', productionEntryId: { not: null } };
-        const hit = (v.heatNo && await tx.qualityInspection.findFirst({ where: { ...where, heat: { heatNo: String(v.heatNo) } }, orderBy: { inspectionDate: 'asc' } }))
+        let hit = null;
+        if (rec.calc.heatCandidates) {
+          const cands = await tx.qualityInspection.findMany({ where: { ...where, heat: { heatNo: { in: rec.calc.heatCandidates } } }, select: { id: true, inspectionDate: true } });
+          const t = v.date.getTime();
+          // nearest pour on or before the rejection date; otherwise the nearest after it
+          cands.sort((x, y) => { const dx = t - x.inspectionDate.getTime(); const dy = t - y.inspectionDate.getTime(); return (dx < 0) - (dy < 0) || Math.abs(dx) - Math.abs(dy); });
+          hit = cands[0] || null;
+        }
+        hit = hit
           || await tx.qualityInspection.findFirst({ where: { ...where, inspectionDate: v.date, rejectedQty: { gt: 0 } } })
           || await tx.qualityInspection.findFirst({ where: { ...where, inspectionDate: near, rejectedQty: { gt: 0 } }, orderBy: { inspectionDate: 'asc' } });
         if (hit) inspectionId = hit.id;
       }
       if (!inspectionId) {
-        const heatId = v.heatNo && nameKey(v.heatNo) !== 'STOCK' ? await inventory.findOrCreateHeat(tx, { heatNo: v.heatNo, date: v.date }) : null;
+        const heatRow = rec.calc.heatCandidates ? await tx.heat.findFirst({ where: { heatNo: { in: rec.calc.heatCandidates } } }) : null;
+        const heatId = heatRow?.id ?? null;
         const stage = rec.calc.stage === 'FINAL' ? 'IN_HOUSE_UNLINKED' : rec.calc.stage;
         const qi = await tx.qualityInspection.create({
           data: {

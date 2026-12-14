@@ -64,6 +64,7 @@ function createApp() {
   v1.use('/notifications', notificationRouter);
   v1.use('/imports', require('./routes/imports'));
   v1.use('/admin', require('./routes/admin'));
+  v1.use('/ai', require('./routes/ai'));
   app.use('/api/v1', v1);
 
   app.use('/api', notFoundHandler);

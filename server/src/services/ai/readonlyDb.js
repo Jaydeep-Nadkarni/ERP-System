@@ -9,14 +9,19 @@
  *  3. A static guard allows a single SELECT/WITH statement that references only the reporting
  *     views the signed-in user is permitted to see (per-user RBAC on top of the DB role).
  */
-const { Pool } = require('pg');
+const { Pool, types } = require('pg');
 const env = require('../../config/env');
 const { AppError } = require('../../utils/errors');
 
 let pool;
 function getPool() {
   if (!env.AI_DATABASE_URL) throw new AppError(503, 'AI_DB_DISABLED', 'AI read-only database connection is not configured (POWERBI_PASSWORD / AI_DATABASE_URL).');
-  if (!pool) pool = new Pool({ connectionString: env.AI_DATABASE_URL, max: 4, idleTimeoutMillis: 30000 });
+  if (!pool) {
+    // Return numerics as JS numbers (not strings like "67.000", which models misread as 67 000).
+    const parse = (v) => (v === null ? null : Number(v));
+    const typeParsers = { getTypeParser: (oid, fmt) => ([1700, 20, 701, 700].includes(oid) ? parse : types.getTypeParser(oid, fmt)) };
+    pool = new Pool({ connectionString: env.AI_DATABASE_URL, max: 4, idleTimeoutMillis: 30000, types: typeParsers });
+  }
   return pool;
 }
 
@@ -66,7 +71,8 @@ function guardSql(sql, allowedViews) {
       used.add(view);
     }
   }
-  return { sql: s, views: [...used] };
+  // execute the original text (string literals intact); the stripped form was only for checking
+  return { sql: sql.trim().replace(/;\s*$/, ''), views: [...used] };
 }
 
 async function runSelect(sql, allowedViews) {
@@ -76,7 +82,7 @@ async function runSelect(sql, allowedViews) {
     await client.query('BEGIN READ ONLY');
     await client.query("SET LOCAL statement_timeout = '8s'");
     await client.query('SET LOCAL search_path = reporting');
-    const r = await client.query({ text: `SELECT * FROM (${g.sql}) AS ai_q LIMIT ${MAX_ROWS + 1}`, rowMode: 'array' });
+    const r = await client.query({ text: `SELECT * FROM (\n${g.sql}\n) AS ai_q LIMIT ${MAX_ROWS + 1}`, rowMode: 'array' });
     await client.query('ROLLBACK');
     const columns = r.fields.map((f) => f.name);
     const truncated = r.rows.length > MAX_ROWS;

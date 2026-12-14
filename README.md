@@ -11,18 +11,32 @@ Prisma · Socket.IO · Recharts · TanStack Query/Table.
 > The database ships with **fictional demo data** (a banner says so). No record from the confidential
 > workbook is included. Import the real workbook through *Administration → Excel import* when ready.
 
+## One-click start / stop (Windows)
+
+Double-click **`start.bat`** in the project folder. It:
+1. starts Docker Desktop if it isn't running and waits for it,
+2. starts the PostgreSQL container and waits until it accepts connections,
+3. installs npm packages on the first run only,
+4. applies any pending database migrations (never deletes data),
+5. opens the API and the web app in their own windows (skipped if already running) and opens
+   http://localhost:5173 once the API is healthy.
+
+If `server/.env` is missing it creates one from `server/.env.example` and opens it so you can fill in the values.
+**`stop.bat`** stops the API, the web app and the database container (data is kept in the Docker volume).
+`start.bat` never seeds or resets data — first-time demo data still comes from `npm run setup` below.
+
 ## Quick start (Windows)
 
 Prerequisites: **Node.js 20+** and **Docker Desktop** (running). No local PostgreSQL install is needed.
 
 ```powershell
-Copy-Item .env.example .env
+Copy-Item server\.env.example server\.env; Copy-Item client\.env.example client\.env
 ```
-Edit `.env` and replace every `CHANGE_ME` (use long random values; `DATABASE_URL` must contain the
+Edit `server/.env` and replace every `CHANGE_ME` (use long random values; `DATABASE_URL` must contain the
 same password as `POSTGRES_PASSWORD`).
 
 ```powershell
-docker compose up -d db
+docker compose --env-file server/.env up -d db
 ```
 ```powershell
 cd server; npm install; npm run setup; cd ..
@@ -37,7 +51,7 @@ npm --prefix server run dev
 ```powershell
 npm --prefix client run dev
 ```
-Open http://localhost:5173 and sign in as `admin` with the `SEED_DEMO_PASSWORD` from `.env`.
+Open http://localhost:5173 and sign in as `admin` with the `SEED_DEMO_PASSWORD` from `server/.env`.
 Other demo users (one per role): `management`, `prod.manager`, `prod.user`, `qa.manager`, `qa.user`,
 `dispatch.manager`, `dispatch.user`, `purchase.manager`, `purchase.user`, `hr.manager`, `hr.user`,
 `store.manager`, `store.user`, `it.admin` — same password. **Change passwords before real use.**
@@ -55,11 +69,11 @@ read-only roles) → `db:seed` (wipes and recreates demo data — never run it o
 
 ### Production-like stack (Docker)
 ```powershell
-docker compose --profile full up -d --build
+docker compose --env-file server/.env --profile full up -d --build
 ```
 Runs Postgres, the API, Nginx (SPA + `/api` + `/socket.io` proxy) on `WEB_PORT` (default 8080) and the
 scheduled `pg_dump` backup container (`./backups`, 7 daily / 4 weekly / 6 monthly kept).
-For backups only: `docker compose --profile backup up -d`.
+For backups only: `docker compose --env-file server/.env --profile backup up -d`.
 
 ## Documentation
 | Document | Contents |

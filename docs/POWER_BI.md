@@ -4,7 +4,7 @@ Power BI reads **directly from PostgreSQL** through dedicated read-only roles. I
 application account and cannot modify data.
 
 ## Roles
-| Role | Can read | Password (in `.env`) |
+| Role | Can read | Password (in `server/.env`) |
 |---|---|---|
 | `powerbi_ro` | schema `reporting` only (no salary data) | `POWERBI_PASSWORD` |
 | `powerbi_hr_ro` | `reporting` + `reporting_hr` (salary, attendance by name) | `POWERBI_HR_PASSWORD` |
@@ -20,7 +20,7 @@ automatically (default privileges).
    IP. (Power BI Desktop includes the Npgsql driver from the Dec 2019 release onward.)
 3. **Database**: `mangesh_erp` (value of `POSTGRES_DB`).
 4. **Data connectivity mode**: *Import* (recommended).
-5. Credentials: *Database* → user `powerbi_ro`, password from `.env`.
+5. Credentials: *Database* → user `powerbi_ro`, password from `server/.env`.
 6. Select tables under **reporting**.
 
 Open the port only to the LAN/VPN, never to the internet. For remote access, use a VPN or an
@@ -62,6 +62,6 @@ Suggested relationships: `fact_*.<entity>_id → dim_*`, `fact_*.date → dim_da
 * `mv_monthly_summary` is refreshed by the ERP every 30 minutes.
 
 ## Security notes
-* Rotate `POWERBI_PASSWORD` by changing `.env` and running `npm --prefix server run db:reporting`.
+* Rotate `POWERBI_PASSWORD` by changing `server/.env` and running `npm --prefix server run db:reporting`.
 * Do not share the `powerbi_hr_ro` credentials outside HR / management.
 * Reporting views never expose password hashes, sessions or audit details.

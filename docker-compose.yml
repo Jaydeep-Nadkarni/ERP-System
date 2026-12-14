@@ -1,7 +1,8 @@
 # Mangesh Alloys ERP — local / production-like stack
-#   Development (DB only):      docker compose up -d db
-#   With scheduled backups:     docker compose --profile backup up -d
-#   Full stack (API + Nginx):   docker compose --profile full up -d --build
+# All values come from server/.env — always pass it:
+#   Development (DB only):      docker compose --env-file server/.env up -d db
+#   With scheduled backups:     docker compose --env-file server/.env --profile backup up -d
+#   Full stack (API + Nginx):   docker compose --env-file server/.env --profile full up -d --build
 name: mangesh-erp
 
 services:
@@ -10,8 +11,8 @@ services:
     container_name: mangesh-erp-db
     restart: unless-stopped
     environment:
-      POSTGRES_USER: ${POSTGRES_USER:?set POSTGRES_USER in .env}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+      POSTGRES_USER: ${POSTGRES_USER:?set POSTGRES_USER in server/.env}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in server/.env}
       POSTGRES_DB: ${POSTGRES_DB:-mangesh_erp}
       TZ: Asia/Kolkata
       PGTZ: Asia/Kolkata
@@ -55,7 +56,7 @@ services:
     depends_on:
       db:
         condition: service_healthy
-    env_file: .env
+    env_file: server/.env
     environment:
       DATABASE_URL: postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB:-mangesh_erp}?schema=public
       NODE_ENV: production

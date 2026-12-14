@@ -31,15 +31,10 @@ export default function Login() {
 
   return (
     <div className="grid min-h-full lg:grid-cols-[1.05fr_1fr]">
-      <div className="relative hidden overflow-hidden bg-brand-900 p-12 text-white lg:flex lg:flex-col">
+      <div className="relative hidden overflow-hidden bg-[var(--sidebar)] p-12 text-white lg:flex lg:flex-col">
         <div className="absolute -right-24 -top-24 size-96 rounded-full bg-molten-500/20 blur-3xl" />
         <div className="absolute -bottom-32 left-10 size-96 rounded-full bg-brand-500/20 blur-3xl" />
-        <div className="relative flex items-center gap-3">
-          <span className="flex size-10 items-center justify-center rounded-xl bg-white/10 text-molten-400 ring-1 ring-white/15">
-            <svg viewBox="0 0 32 32" className="size-6"><path d="M7 24V8l9 9 9-9v16" fill="none" stroke="currentColor" strokeWidth="3.2" strokeLinecap="round" strokeLinejoin="round" /></svg>
-          </span>
-          <div><div className="font-semibold">Mangesh Alloys</div><div className="text-xs uppercase tracking-[0.16em] text-brand-300">Foundry ERP</div></div>
-        </div>
+        <div className="relative"><img src="/logo-light.png" alt="Mangesh Alloys" className="h-16 w-auto" /><div className="mt-2 text-xs uppercase tracking-[0.16em] text-brand-300">Foundry ERP</div></div>
         <div className="relative mt-auto max-w-md">
           <Factory className="mb-6 size-10 text-molten-400" />
           <h1 className="text-3xl font-semibold leading-tight tracking-tight">One platform for melting, moulding, quality, dispatch and stores.</h1>

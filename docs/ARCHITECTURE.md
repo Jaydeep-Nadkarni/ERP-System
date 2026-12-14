@@ -144,7 +144,7 @@ Power BI connects **directly to PostgreSQL** with the read-only role `powerbi_ro
   schemas/roles) and `backup` (scheduled `pg_dump`, 7 daily + 4 weekly retained) for local use; the
   `api` and `web` (Nginx serving the built SPA and proxying `/api` + `/socket.io`) services are in the
   `full` profile for production-like runs.
-* All secrets come from `.env` (see `.env.example`); nothing is hard-coded.
+* All secrets come from `server/.env` (see `.env.example`); nothing is hard-coded.
 * Logs: structured JSON (pino) to stdout and `server/logs/app.log`.
 
 ## 7. Key decisions (ADR summary)

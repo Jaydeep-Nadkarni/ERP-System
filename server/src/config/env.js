@@ -3,9 +3,9 @@ const path = require('path');
 const fs = require('fs');
 const { z } = require('zod');
 
-// Load the shared root .env (one file for Docker Compose and the API). Values already present in the
+// Load server/.env (also used by Docker Compose via --env-file server/.env). Values already in the
 // process environment (e.g. from Docker) take precedence.
-const rootEnv = path.resolve(__dirname, '../../../.env');
+const rootEnv = path.resolve(__dirname, '../../.env'); // server/.env
 if (fs.existsSync(rootEnv)) require('dotenv').config({ path: rootEnv });
 
 const schema = z.object({
@@ -19,6 +19,11 @@ const schema = z.object({
   UPLOAD_DIR: z.string().default('./uploads'),
   BACKUP_DIR: z.string().default('../backups'),
   DISABLE_JOBS: z.string().optional(),
+  // AI assistant (optional). The assistant reads data through the read-only powerbi_ro role.
+  GROQ_API_KEY: z.string().optional(),
+  GROQ_MODEL: z.string().default('openai/gpt-oss-20b'),
+  POWERBI_PASSWORD: z.string().optional(),
+  AI_DATABASE_URL: z.string().optional(),
 });
 
 const parsed = schema.safeParse(process.env);
@@ -42,5 +47,17 @@ env.uploadDir = path.resolve(serverRoot, env.UPLOAD_DIR);
 env.backupDir = path.resolve(serverRoot, env.BACKUP_DIR);
 env.logDir = path.resolve(serverRoot, 'logs');
 env.corsOrigins = env.CORS_ORIGIN.split(',').map((s) => s.trim()).filter(Boolean);
+
+env.aiEnabled = !!(env.GROQ_API_KEY && env.GROQ_API_KEY.trim());
+// Read-only connection for AI queries: same server/database as DATABASE_URL, but as powerbi_ro.
+if (!env.AI_DATABASE_URL && env.POWERBI_PASSWORD) {
+  try {
+    const u = new URL(env.DATABASE_URL);
+    u.username = 'powerbi_ro';
+    u.password = env.POWERBI_PASSWORD;
+    u.search = '';
+    env.AI_DATABASE_URL = u.toString();
+  } catch { /* leave unset */ }
+}
 
 module.exports = env;

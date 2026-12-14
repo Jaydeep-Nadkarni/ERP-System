@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { Link, NavLink, Outlet, useNavigate } from 'react-router-dom';
 import { useQuery, useQueryClient, useMutation } from '@tanstack/react-query';
 import clsx from 'clsx';
-import { Bell, CheckCheck, ChevronsLeft, ChevronsRight, KeyRound, LogOut, Menu, Moon, Sun, Wifi, WifiOff, X } from 'lucide-react';
+import { Bell, CheckCheck, ChevronsLeft, ChevronsRight, KeyRound, LogOut, Menu, Moon, Palette, Sun, Wifi, WifiOff, X } from 'lucide-react';
 import { NAV } from './navigation';
 import { useAuth } from '../context/AuthContext';
 import { useTheme } from '../context/ThemeContext';
@@ -16,16 +16,10 @@ import { ChangePasswordForm } from '../pages/auth/ChangePassword';
 
 function Brand({ collapsed }) {
   return (
-    <Link to="/" className="flex h-14 items-center gap-2.5 px-4">
-      <span className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-brand-800 text-molten-400 shadow-inner ring-1 ring-white/10">
-        <svg viewBox="0 0 32 32" className="size-5"><path d="M7 24V8l9 9 9-9v16" fill="none" stroke="currentColor" strokeWidth="3.2" strokeLinecap="round" strokeLinejoin="round" /></svg>
-      </span>
-      {!collapsed && (
-        <span className="leading-tight">
-          <span className="block text-[13px] font-semibold tracking-tight text-white">Mangesh Alloys</span>
-          <span className="block text-[10px] font-medium uppercase tracking-[0.14em] text-brand-300">Foundry ERP</span>
-        </span>
-      )}
+    <Link to="/" className={clsx('flex h-16 items-center', collapsed ? 'justify-center px-2' : 'px-4')} title="Mangesh Alloys ERP">
+      {collapsed
+        ? <img src="/logo-mark-light.png" alt="Mangesh Alloys" className="h-9 w-auto" />
+        : <img src="/logo-light.png" alt="Mangesh Alloys" className="h-11 w-auto" />}
     </Link>
   );
 }
@@ -89,6 +83,7 @@ function NotificationPanel({ open, onClose }) {
 
 export function AppLayout() {
   const { user, logout } = useAuth();
+  const navigate = useNavigate();
   const { theme, toggle } = useTheme();
   const { connected } = useSocketStatus();
   const [collapsed, setCollapsed] = useState(() => localStorage.getItem('erp.nav') === 'collapsed');
@@ -102,7 +97,7 @@ export function AppLayout() {
   return (
     <div className="flex h-full">
       {/* desktop sidebar */}
-      <aside className={clsx('hidden shrink-0 flex-col bg-brand-900 transition-[width] duration-200 lg:flex dark:bg-[#0a1424]', collapsed ? 'w-16' : 'w-60')}>
+      <aside className={clsx('hidden shrink-0 flex-col bg-[var(--sidebar)] transition-[width] duration-200 lg:flex dark:bg-[var(--sidebar-dark)]', collapsed ? 'w-16' : 'w-60')}>
         <Brand collapsed={collapsed} />
         <Sidebar collapsed={collapsed} />
         <button type="button" onClick={toggleCollapsed} className="flex h-10 items-center justify-center gap-2 border-t border-white/5 text-xs text-brand-200/60 hover:text-white">
@@ -113,7 +108,7 @@ export function AppLayout() {
       {mobile && (
         <div className="fixed inset-0 z-40 lg:hidden">
           <div className="absolute inset-0 bg-slate-950/50" onClick={() => setMobile(false)} />
-          <aside className="absolute inset-y-0 left-0 flex w-64 flex-col bg-brand-900">
+          <aside className="absolute inset-y-0 left-0 flex w-64 flex-col bg-[var(--sidebar)] dark:bg-[var(--sidebar-dark)]">
             <div className="flex items-center justify-between pr-2"><Brand /><button type="button" onClick={() => setMobile(false)} className="p-2 text-brand-200"><X className="size-5" /></button></div>
             <Sidebar onNavigate={() => setMobile(false)} />
           </aside>
@@ -137,7 +132,7 @@ export function AppLayout() {
             </button>
             <button type="button" onClick={() => setNotifOpen(true)} className="relative rounded-lg p-2 text-slate-500 hover:bg-slate-100 hover:text-slate-900 dark:hover:bg-slate-800 dark:hover:text-white" title="Notifications">
               <Bell className="size-4" />
-              {unread.data?.unread > 0 && <span className="absolute right-1 top-1 flex min-w-4 items-center justify-center rounded-full bg-molten-500 px-1 text-[10px] font-bold text-white">{unread.data.unread > 99 ? '99+' : unread.data.unread}</span>}
+              {unread.data?.unread > 0 && <span className="absolute right-1 top-1 flex min-w-4 items-center justify-center rounded-full bg-rose-500 px-1 text-[10px] font-bold text-white">{unread.data.unread > 99 ? '99+' : unread.data.unread}</span>}
             </button>
             <div className="relative ml-1">
               <button type="button" onClick={() => setMenu((m) => !m)} className="flex items-center gap-2 rounded-lg py-1 pl-1 pr-2 hover:bg-slate-100 dark:hover:bg-slate-800">
@@ -147,6 +142,7 @@ export function AppLayout() {
               {menu && (
                 <div className="absolute right-0 z-30 mt-1 w-52 rounded-xl border border-slate-200 bg-white p-1 shadow-xl dark:border-slate-700 dark:bg-slate-900" onMouseLeave={() => setMenu(false)}>
                   <button type="button" onClick={() => { setMenu(false); setPwOpen(true); }} className="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-sm text-slate-700 hover:bg-slate-50 dark:text-slate-200 dark:hover:bg-slate-800"><KeyRound className="size-4" />Change password</button>
+                  <button type="button" onClick={() => { setMenu(false); navigate('/settings'); }} className="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-sm text-slate-700 hover:bg-slate-50 dark:text-slate-200 dark:hover:bg-slate-800"><Palette className="size-4" />Settings &amp; theme</button>
                   <button type="button" onClick={logout} className="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-sm text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/40"><LogOut className="size-4" />Sign out</button>
                 </div>
               )}

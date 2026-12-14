@@ -20,7 +20,12 @@ const SECTIONS = {
 /** Shrink analytics payloads: keep totals, cap lists, drop audit/activity noise. */
 function compact(value, depth = 0) {
   if (Array.isArray(value)) {
-    const cap = depth <= 1 ? 31 : 12;
+    const cap = depth <= 1 ? 14 : 8;
+    // long time series: keep evenly spaced points so the trend shape survives
+    const src = value.length > cap && value.every((v) => v && typeof v === 'object' && 'date' in v)
+      ? Array.from({ length: cap }, (_, i) => value[Math.round((i * (value.length - 1)) / (cap - 1))])
+      : value;
+    if (src !== value) return src.map((v) => compact(v, depth + 1));
     const arr = value.slice(0, cap).map((v) => compact(v, depth + 1));
     return value.length > cap ? [...arr, `… ${value.length - cap} more`] : arr;
   }
@@ -47,11 +52,12 @@ async function insights(section, q, user) {
   const data = await s.fn(q);
   const payload = compact(data);
   let json = JSON.stringify(payload);
-  if (json.length > 14000) json = JSON.stringify(compact({ range: data.range, kpis: data.kpis, totals: data.totals, departments: data.departments }));
+  if (json.length > 9000) json = JSON.stringify(compact({ range: data.range, kpis: data.kpis, totals: data.totals, departments: data.departments }));
+  if (json.length > 9000) json = json.slice(0, 9000);
 
   const { message, usage } = await chat({
     json: true,
-    maxTokens: 1800,
+    maxTokens: 1400,
     messages: [
       {
         role: 'system',

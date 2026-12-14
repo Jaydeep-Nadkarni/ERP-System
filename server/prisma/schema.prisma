@@ -468,6 +468,7 @@ model Item {
   coreWeights   ItemCoreWeight[]
   poLines       CustomerPOLine[]
   productionEntries ProductionEntry[]
+  dispatchLines     DispatchLine[]
   inspections   QualityInspection[]
   fgTransactions FgTransaction[]
   planLines     ProductionPlanLine[]
@@ -1121,7 +1122,9 @@ model Dispatch {
 model DispatchLine {
   id         Int     @id @default(autoincrement())
   dispatchId Int     @map("dispatch_id")
-  poLineId   Int     @map("po_line_id")
+  poLineId   Int?    @map("po_line_id")
+  itemId     Int     @map("item_id")
+  lineValue  Decimal? @map("line_value") @db.Decimal(16, 2)
   qty        Decimal @db.Decimal(14, 3)
   unitWeight Decimal @map("unit_weight") @db.Decimal(14, 3)
   weight     Decimal @db.Decimal(14, 3)
@@ -1130,7 +1133,8 @@ model DispatchLine {
   remarks    String?
 
   dispatch Dispatch       @relation(fields: [dispatchId], references: [id], onDelete: Cascade)
-  poLine   CustomerPOLine @relation(fields: [poLineId], references: [id])
+  poLine   CustomerPOLine? @relation(fields: [poLineId], references: [id])
+  item     Item            @relation(fields: [itemId], references: [id])
 
   @@index([poLineId])
   @@index([dispatchId])

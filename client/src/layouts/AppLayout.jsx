@@ -1,8 +1,8 @@
 import { useState } from 'react';
-import { Link, NavLink, Outlet, useNavigate } from 'react-router-dom';
+import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { useQuery, useQueryClient, useMutation } from '@tanstack/react-query';
 import clsx from 'clsx';
-import { Bell, CheckCheck, ChevronsLeft, ChevronsRight, KeyRound, LogOut, Menu, Moon, Palette, Sun, Wifi, WifiOff, X } from 'lucide-react';
+import { Bell, CheckCheck, ChevronsLeft, ChevronsRight, KeyRound, LogOut, Menu, Maximize2, Moon, Palette, Sparkles, Sun, Wifi, WifiOff, X } from 'lucide-react';
 import { NAV } from './navigation';
 import { useAuth } from '../context/AuthContext';
 import { useTheme } from '../context/ThemeContext';
@@ -13,6 +13,7 @@ import { SeverityBadge } from '../components/ui/Badge';
 import { EmptyState } from '../components/ui/Feedback';
 import { ago } from '../utils/format';
 import { ChangePasswordForm } from '../pages/auth/ChangePassword';
+import { ChatPanel } from '../components/ai/ChatPanel';
 
 function Brand({ collapsed }) {
   return (
@@ -157,6 +158,7 @@ export function AppLayout() {
         </main>
       </div>
       <NotificationPanel open={notifOpen} onClose={() => setNotifOpen(false)} />
+      <AiLauncher />
       <Modal open={pwOpen || !!user?.mustChangePassword} onClose={() => !user?.mustChangePassword && setPwOpen(false)} title="Change password" size="sm" subtitle={user?.mustChangePassword ? 'Your password must be changed before continuing.' : undefined}>
         <ChangePasswordForm onDone={() => setPwOpen(false)} />
       </Modal>
@@ -168,4 +170,34 @@ function DemoBanner() {
   const q = useQuery({ queryKey: ['meta', 'info'], queryFn: () => get('/meta'), staleTime: 600000, retry: false });
   if (!q.data?.demoData) return null;
   return <div className="shrink-0 bg-molten-50 px-4 py-1 text-center text-[11px] font-medium text-molten-700 dark:bg-molten-700/20 dark:text-molten-400">Development / demo data — all customers, vendors, items and employees shown are fictional.</div>;
+}
+
+/** Floating AI assistant available on every page (hidden on the full AI page). */
+function AiLauncher() {
+  const [open, setOpen] = useState(false);
+  const { pathname } = useLocation();
+  const navigate = useNavigate();
+  if (pathname.startsWith('/ai')) return null;
+  return (
+    <>
+      {!open && (
+        <button type="button" onClick={() => setOpen(true)} title="Ask the AI assistant"
+          className="fixed bottom-5 right-5 z-30 flex items-center gap-2 rounded-full bg-brand-700 py-2.5 pl-3 pr-4 text-sm font-medium text-white shadow-lg shadow-brand-900/25 ring-1 ring-white/10 transition hover:bg-brand-800 dark:bg-brand-600">
+          <Sparkles className="size-4 text-molten-400" />Ask AI
+        </button>
+      )}
+      {open && (
+        <div className="fixed inset-y-0 right-0 z-40 flex w-full max-w-md flex-col border-l border-slate-200 bg-white shadow-2xl dark:border-slate-800 dark:bg-slate-900">
+          <div className="flex h-14 shrink-0 items-center justify-between border-b border-slate-200 px-4 dark:border-slate-800">
+            <div className="flex items-center gap-2 text-sm font-semibold text-slate-900 dark:text-white"><Sparkles className="size-4 text-brand-600 dark:text-brand-400" />AI Assistant</div>
+            <div className="flex items-center gap-1">
+              <button type="button" title="Open full page" onClick={() => { setOpen(false); navigate('/ai'); }} className="rounded-lg p-1.5 text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800"><Maximize2 className="size-4" /></button>
+              <button type="button" title="Close" onClick={() => setOpen(false)} className="rounded-lg p-1.5 text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800"><X className="size-4" /></button>
+            </div>
+          </div>
+          <div className="min-h-0 flex-1"><ChatPanel compact /></div>
+        </div>
+      )}
+    </>
+  );
 }

@@ -14,6 +14,7 @@ const Dispatch = lazy(() => import('./pages/dispatch/Dispatch'));
 const Purchase = lazy(() => import('./pages/purchase/Purchase'));
 const Hr = lazy(() => import('./pages/hr/Hr'));
 const Store = lazy(() => import('./pages/store/Store'));
+const AiAssistant = lazy(() => import('./pages/ai/AiAssistant'));
 const Settings = lazy(() => import('./pages/settings/Settings'));
 const It = lazy(() => import('./pages/it/It'));
 const MasterData = lazy(() => import('./pages/masterData/MasterData'));
@@ -61,6 +62,7 @@ export default function App() {
         <Route path="analytics/*" element={page(<Analytics />, [])} />
         <Route path="notifications" element={page(<Notifications />, [])} />
         <Route path="settings" element={page(<Settings />, [])} />
+        <Route path="ai" element={page(<AiAssistant />, [])} />
         <Route path="reports" element={page(<Reports />, ['reports.view'])} />
         <Route path="admin/*" element={page(<Admin />, ['admin.users', 'admin.roles', 'admin.settings', 'audit.view', 'import.run'])} />
         <Route path="*" element={<EmptyState title="Page not found" message="The page you are looking for does not exist." />} />

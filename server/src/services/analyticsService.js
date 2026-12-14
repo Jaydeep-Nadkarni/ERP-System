@@ -34,7 +34,7 @@ async function productionTotals(from, to) {
 async function qualityTotals(from, to) {
   const [r] = await prisma.$queryRaw`
     SELECT COALESCE(SUM(inspected_qty),0) AS inspected, COALESCE(SUM(rejected_qty),0) AS rejected, COALESCE(SUM(rejected_weight),0) AS rejected_weight, COUNT(*)::int AS inspections
-    FROM reporting.fact_quality_inspection WHERE date BETWEEN ${from} AND ${to}`;
+    FROM (SELECT * FROM reporting.fact_quality_inspection WHERE stage NOT IN ('VENDOR', 'CUSTOMER_END', 'IN_HOUSE_UNLINKED')) qi WHERE date BETWEEN ${from} AND ${to}`;
   return { inspected: n(r.inspected), rejected: n(r.rejected), rejectedWeight: n(r.rejected_weight), inspections: r.inspections, rejectionPct: pct(r.rejected, r.inspected, 2) };
 }
 
@@ -267,12 +267,12 @@ async function quality(q) {
   const g = q.granularity || autoGranularity(r);
   const [tot, prev] = await Promise.all([qualityTotals(r.from, r.to), qualityTotals(r.prevFrom, r.prevTo)]);
   const costPerKg = await settings.get('quality.rejectionCostPerKg');
-  const trend = fillSeries(await series(Prisma.raw('reporting.fact_quality_inspection'), 'date',
+  const trend = fillSeries(await series(Prisma.raw("(SELECT * FROM (SELECT * FROM reporting.fact_quality_inspection WHERE stage NOT IN ('VENDOR', 'CUSTOMER_END', 'IN_HOUSE_UNLINKED')) qi WHERE stage NOT IN ('VENDOR', 'CUSTOMER_END', 'IN_HOUSE_UNLINKED')) qi"), 'date',
     Prisma.sql`SUM(inspected_qty) AS inspected, SUM(rejected_qty) AS rejected, SUM(rejected_weight) AS rejected_weight`, r.from, r.to, g), r.from, r.to, g, ['inspected', 'rejected', 'rejected_weight']);
   for (const p of trend) p.rejectionPct = p.inspected ? +((p.rejected / p.inspected) * 100).toFixed(2) : null;
   const topItems = await prisma.$queryRaw`
     SELECT item_id, item, SUM(inspected_qty) AS inspected, SUM(rejected_qty) AS rejected, SUM(rejected_weight) AS rejected_weight
-    FROM reporting.fact_quality_inspection WHERE date BETWEEN ${r.from} AND ${r.to} GROUP BY item_id, item HAVING SUM(rejected_qty) > 0
+    FROM (SELECT * FROM reporting.fact_quality_inspection WHERE stage NOT IN ('VENDOR', 'CUSTOMER_END', 'IN_HOUSE_UNLINKED')) qi WHERE date BETWEEN ${r.from} AND ${r.to} GROUP BY item_id, item HAVING SUM(rejected_qty) > 0
     ORDER BY SUM(rejected_qty) DESC LIMIT 15`;
   const topDefects = await prisma.$queryRaw`
     SELECT defect_code, defect, defect_category, SUM(qty) AS qty, SUM(weight) AS weight, COUNT(*)::int AS occurrences
@@ -282,10 +282,10 @@ async function quality(q) {
     FROM reporting.fact_rejection WHERE date BETWEEN ${r.from} AND ${r.to} GROUP BY 1 ORDER BY SUM(qty) DESC LIMIT 12`;
   const byCustomer = await prisma.$queryRaw`
     SELECT c.id, c.name, SUM(f.inspected_qty) AS inspected, SUM(f.rejected_qty) AS rejected, SUM(f.rejected_weight) AS rejected_weight
-    FROM reporting.fact_quality_inspection f LEFT JOIN customers c ON c.id = f.customer_id
+    FROM (SELECT * FROM (SELECT * FROM reporting.fact_quality_inspection WHERE stage NOT IN ('VENDOR', 'CUSTOMER_END', 'IN_HOUSE_UNLINKED')) qi WHERE stage NOT IN ('VENDOR', 'CUSTOMER_END', 'IN_HOUSE_UNLINKED')) f LEFT JOIN customers c ON c.id = f.customer_id
     WHERE f.date BETWEEN ${r.from} AND ${r.to} GROUP BY c.id, c.name ORDER BY SUM(f.rejected_qty) DESC`;
   const byHeat = await prisma.$queryRaw`
-    SELECT heat_no, SUM(inspected_qty) AS inspected, SUM(rejected_qty) AS rejected FROM reporting.fact_quality_inspection
+    SELECT heat_no, SUM(inspected_qty) AS inspected, SUM(rejected_qty) AS rejected FROM (SELECT * FROM reporting.fact_quality_inspection WHERE stage NOT IN ('VENDOR', 'CUSTOMER_END', 'IN_HOUSE_UNLINKED')) qi
     WHERE date BETWEEN ${r.from} AND ${r.to} AND heat_no IS NOT NULL GROUP BY heat_no HAVING SUM(rejected_qty) > 0 ORDER BY SUM(rejected_qty) DESC LIMIT 20`;
   const map = (x) => ({ inspected: n(x.inspected), rejected: n(x.rejected), rejectionPct: pct(x.rejected, x.inspected, 2) });
   return {
@@ -520,7 +520,7 @@ async function sqpdcm(q) {
     SELECT f.item_id, f.item, SUM(f.rejected_qty) AS rej_qty, SUM(f.rejected_weight) AS rej_wt,
       (SELECT r.defect FROM reporting.fact_rejection r WHERE r.item_id = f.item_id AND r.date BETWEEN ${r.from} AND ${r.to} GROUP BY r.defect ORDER BY SUM(r.qty) DESC LIMIT 1) AS top_defect,
       (SELECT r.root_cause FROM reporting.fact_rejection r WHERE r.item_id = f.item_id AND r.date BETWEEN ${r.from} AND ${r.to} AND r.root_cause IS NOT NULL GROUP BY r.root_cause ORDER BY SUM(r.qty) DESC LIMIT 1) AS root_cause
-    FROM reporting.fact_quality_inspection f WHERE f.date BETWEEN ${r.from} AND ${r.to}
+    FROM (SELECT * FROM (SELECT * FROM reporting.fact_quality_inspection WHERE stage NOT IN ('VENDOR', 'CUSTOMER_END', 'IN_HOUSE_UNLINKED')) qi WHERE stage NOT IN ('VENDOR', 'CUSTOMER_END', 'IN_HOUSE_UNLINKED')) f WHERE f.date BETWEEN ${r.from} AND ${r.to}
     GROUP BY f.item_id, f.item HAVING SUM(f.rejected_qty) > 0 ORDER BY SUM(f.rejected_qty) DESC LIMIT 3`;
   const headers = await po.listPOs({ open: 'true' });
   const openPos = headers.filter((h) => !['CLOSED', 'CANCELLED', 'FULLY_DISPATCHED'].includes(h.status));

@@ -166,7 +166,7 @@ function DispatchList() {
         rowClassName={(r) => (r.status === 'REVERSED' ? 'opacity-50' : '')}
         columns={[
           { key: 'dispatchNo', header: 'Batch' }, { key: 'dispatchDate', header: 'Date', cell: (r) => date(r.dispatchDate) }, { key: 'customer', header: 'Customer', accessor: (r) => r.customer.name },
-          { key: 'pos', header: 'PO / items', nowrap: false, accessor: (r) => r.lines.map((l) => `${l.poLine.po.poNumber} · ${l.poLine.item.name} (${num(l.qty, 0)})`).join('; ') },
+          { key: 'pos', header: 'PO / items', nowrap: false, accessor: (r) => r.lines.map((l) => `${l.poLine?.po.poNumber || 'No PO'} · ${l.item?.name || l.poLine?.item.name} (${num(l.qty, 0)})`).join('; ') },
           { key: 'totalQty', header: 'Qty', align: 'right', cell: (r) => num(r.totalQty, 0) }, { key: 'totalWeight', header: 'Weight', align: 'right', cell: (r) => kg(r.totalWeight, 1) },
           { key: 'vehicleNo', header: 'Vehicle' }, { key: 'invoiceNo', header: 'Invoice' },
           { key: 'perf', header: 'Delivery', accessor: (r) => (r.lines.some((l) => l.performance === 'DELAYED') ? 'DELAYED' : r.lines.every((l) => l.performance === 'NO_COMMITMENT') ? 'NO_COMMITMENT' : 'ON_TIME'), cell: (r) => <StatusBadge status={r.lines.some((l) => l.performance === 'DELAYED') ? 'DELAYED' : 'ON_TIME'} /> },
@@ -204,10 +204,10 @@ function DispatchDetail() {
       <div className="grid gap-4 xl:grid-cols-[1fr_360px]">
         <Card noPad title="Lines">
           <DataTable searchable={false} data={d.lines} columns={[
-            { key: 'po', header: 'PO', cell: (r) => <Link className="text-brand-700 hover:underline dark:text-brand-300" to={`/purchase-orders/${r.poLine.po.id}`}>{r.poLine.po.poNumber}</Link> },
-            { key: 'item', header: 'Item', accessor: (r) => r.poLine.item.name }, { key: 'qty', header: 'Qty', align: 'right', cell: (r) => num(r.qty, 0) },
+            { key: 'po', header: 'PO', cell: (r) => (r.poLine ? <Link className="text-brand-700 hover:underline dark:text-brand-300" to={`/purchase-orders/${r.poLine.po.id}`}>{r.poLine.po.poNumber}</Link> : <span className="text-slate-400">No PO</span>) },
+            { key: 'item', header: 'Item', accessor: (r) => r.item?.name || r.poLine?.item.name }, { key: 'qty', header: 'Qty', align: 'right', cell: (r) => num(r.qty, 0) },
             { key: 'boxes', header: 'Boxes', align: 'right' }, { key: 'weight', header: 'Weight', align: 'right', cell: (r) => kg(r.weight, 1) },
-            { key: 'committed', header: 'Committed', accessor: (r) => date(r.poLine.committedDate) },
+            { key: 'committed', header: 'Committed', accessor: (r) => (r.poLine ? date(r.poLine.committedDate) : '—') },
             { key: 'delayDays', header: 'Delay', align: 'right', cell: (r) => (r.delayDays === null ? '—' : r.delayDays < 0 ? <span className="text-emerald-600">Early {-r.delayDays} d</span> : r.delayDays > 0 ? <span className="text-rose-600">Delayed {r.delayDays} d</span> : 'On time') },
             { key: 'overrideReason', header: 'Override', accessor: (r) => r.overrideReason || '' },
           ]} />

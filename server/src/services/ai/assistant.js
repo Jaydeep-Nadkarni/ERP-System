@@ -81,11 +81,29 @@ function systemPrompt(user, ctx) {
  * Check that the figures in the answer appear in the query results (allowing rounding,
  * kg→tonnes and common derived values such as differences and percentages between result values).
  */
-function verifyNumbers(answer, evidence) {
-  const found = [...String(answer).replace(/(\d),(?=\d)/g, '$1').matchAll(/-?\d+(?:\.\d+)?/g)].map((m) => parseFloat(m[0]));
-  const candidates = found.filter((n) => Math.abs(n) >= 10 && !(n >= 1900 && n <= 2100 && Number.isInteger(n)));
+function verifyNumbers(answer, evidence, question = '') {
+  const numsIn = (txt) => {
+    const t = String(txt)
+      .replace(/(\d)[,    ](?=\d{2,3}\b)/g, '$1') // 24 514 / 1,23,456 / 24,514
+      .replace(/(\d)[,    ](?=\d{2,3}\b)/g, '$1');
+    // ignore numbers glued to letters / codes (DM-MP-5103, H261112-1, PO/052/26-27)
+    return [...t.matchAll(/(?<![A-Za-z0-9\-/.])-?\d+(?:\.\d+)?(?![A-Za-z0-9\-/])/g)].map((m) => parseFloat(m[0]));
+  };
+  const asked = new Set(numsIn(question));
+  const found = numsIn(answer);
+  const candidates = found.filter((n) => Math.abs(n) >= 10 && !asked.has(n) && !(n >= 1900 && n <= 2100 && Number.isInteger(n)));
   const values = [];
-  for (const e of evidence) if (!e.error) for (const row of e.rows) for (const v of row) { const n = Number(v); if (v !== null && v !== '' && Number.isFinite(n)) values.push(n); }
+  for (const e of evidence) {
+    if (e.error) continue;
+    for (const row of e.rows) {
+      for (const v of row) {
+        if (v === null || v === '') continue;
+        const n = Number(v);
+        if (Number.isFinite(n)) values.push(n);
+        else if (typeof v === 'string') numsIn(v).forEach((x) => values.push(x)); // numbers inside text cells
+      }
+    }
+  }
   if (!candidates.length) return { checked: 0, unverified: [], ok: true };
   const near = (a, b) => Math.abs(a - b) <= Math.max(0.051, Math.abs(b) * 0.006);
   const small = values.slice(0, 400);
@@ -127,7 +145,7 @@ async function ask(user, question, history = []) {
   const usage = { prompt_tokens: 0, completion_tokens: 0 };
   const finish = (answer) => ({
     answer,
-    verification: verifyNumbers(answer, evidence),
+    verification: verifyNumbers(answer, evidence, question),
     evidence, sources,
     context: { views: ctx.views.map((v) => v.view), entities: ctx.entities },
     model: require('../../config/env').GROQ_MODEL,

@@ -258,18 +258,19 @@ JOIN defects d ON d.id = r.defect_id;
 
 CREATE OR REPLACE VIEW reporting.fact_dispatch AS
 SELECT dl.id AS dispatch_line_id, d.id AS dispatch_id, d.dispatch_no, d.dispatch_date AS date, d.customer_id,
-       c.name AS customer, p.po_number, l.id AS po_line_id, l.item_id, i.name AS item, dl.qty, dl.weight,
+       c.name AS customer, p.po_number, dl.po_line_id, dl.item_id, i.name AS item, dl.qty, dl.weight,
        d.vehicle_no, d.invoice_no, d.delivery_status, l.committed_date,
        (d.dispatch_date - l.committed_date) AS delay_days,
        CASE WHEN l.committed_date IS NULL THEN 'NO_COMMITMENT'
             WHEN d.dispatch_date < l.committed_date THEN 'EARLY'
             WHEN d.dispatch_date = l.committed_date THEN 'ON_TIME'
-            ELSE 'DELAYED' END AS delivery_performance
+            ELSE 'DELAYED' END AS delivery_performance,
+       dl.line_value AS sale_value
 FROM dispatch_lines dl
 JOIN dispatches d ON d.id = dl.dispatch_id AND d.status = 'ACTIVE'
-JOIN customer_po_lines l ON l.id = dl.po_line_id
-JOIN customer_pos p ON p.id = l.po_id
-JOIN items i ON i.id = l.item_id
+LEFT JOIN customer_po_lines l ON l.id = dl.po_line_id
+LEFT JOIN customer_pos p ON p.id = l.po_id
+JOIN items i ON i.id = dl.item_id
 JOIN customers c ON c.id = d.customer_id;
 
 CREATE OR REPLACE VIEW reporting.po_line_status AS

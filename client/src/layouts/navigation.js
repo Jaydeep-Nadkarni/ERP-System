@@ -1,5 +1,5 @@
 import {
-  Activity, BarChart3, Bell, Boxes, ClipboardCheck, Database, Factory, FileSpreadsheet, LayoutDashboard, Server, Settings, ShoppingCart, Truck, Users, Warehouse, ScrollText, ShieldCheck,
+  Activity, BarChart3, Bell, Boxes, ClipboardCheck, Database, Factory, FileSpreadsheet, LayoutDashboard, Server, Settings, ShoppingCart, Truck, Users, Warehouse, ScrollText, ShieldCheck, Sparkles,
 } from 'lucide-react';
 
 /** Sidebar definition. `perms` = any-of; items without permission are hidden (the API still enforces). */
@@ -23,6 +23,7 @@ export const NAV = [
     { to: '/purchase-orders', label: 'Purchase Orders', icon: ScrollText, perms: ['po.view'] },
   ] },
   { section: 'Insights', items: [
+    { to: '/ai', label: 'AI Assistant', icon: Sparkles, perms: [] },
     { to: '/analytics', label: 'Analytics', icon: BarChart3, perms: ['analytics.view', 'production.view', 'quality.view', 'dispatch.view', 'purchase.view', 'inventory.view'] },
     { to: '/notifications', label: 'Notifications', icon: Bell, perms: [] },
     { to: '/reports', label: 'Reports', icon: FileSpreadsheet, perms: ['reports.view'] },

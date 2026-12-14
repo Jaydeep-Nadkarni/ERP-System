@@ -182,4 +182,4 @@ async function ask(user, question, history = []) {
   return finish('I could not complete this question within the step limit. Try asking more specifically.');
 }
 
-module.exports = { ask };
+module.exports = { ask, verifyNumbers };

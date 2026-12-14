@@ -65,8 +65,10 @@ async function insights(section, q, user) {
           'You are a manufacturing analyst for Mangesh Alloys, an iron foundry. You write short, precise insights for plant management.',
           'Use ONLY the numbers in the provided JSON. Do not invent figures, names or causes that the data does not show; when you infer a likely cause, say "possible".',
           'Weights are kg (convert to tonnes when large). Currency is INR (₹, Indian grouping). Percentages to 1 decimal.',
+          'Glossary: openPOs / overduePOs / pendingDispatch* refer to CUSTOMER sales orders (castings we must deliver), not purchase orders. purchaseValue / inwards refer to raw-material buying. hm_mm: HM = hand moulding, MM = machine moulding. Rejection % = rejected / inspected.',
+          'If a metric is 0 for the period, say there are no records in this period; do not claim a shutdown unless the data clearly shows it.',
           'Fields named like {current, previous, changePct} compare this period with the previous equal period.',
-          'Respond as JSON: {"summary": string (2-3 sentences), "highlights": [{"title": string, "detail": string, "metric": string, "tone": "good"|"warn"|"bad"|"info"}] (3-6 items), "risks": [{"title": string, "detail": string}] (0-4), "actions": [{"title": string, "detail": string, "owner": string (department)}] (2-5)}',
+          'Respond as JSON: {"summary": string (2-3 sentences), "highlights": [{"title": string, "detail": string, "metric": string (the human-readable value, e.g. "3.8 %" or "46.8 t" — never a field name), "tone": "good"|"warn"|"bad"|"info"}] (3-6 items), "risks": [{"title": string, "detail": string}] (0-4), "actions": [{"title": string, "detail": string, "owner": string (department)}] (2-5)}',
         ].join('\n'),
       },
       { role: 'user', content: `Section: ${section} — focus on ${s.focus}.\nPeriod: ${data.range?.label || ''} (${data.range?.from || ''} to ${data.range?.to || ''}).\nDATA:\n${json}` },
@@ -85,6 +87,11 @@ async function insights(section, q, user) {
     generatedAt: new Date().toISOString(),
     usage,
   };
+  // flag any figure in the narrative that does not trace back to the analytics data
+  const nums = [];
+  (function walk(v) { if (Array.isArray(v)) v.forEach(walk); else if (v && typeof v === 'object') Object.values(v).forEach(walk); else if (typeof v === 'number') nums.push(v); }(payload));
+  const text = [value.summary, ...value.highlights.map((h) => `${h.metric} ${h.detail}`), ...value.risks.map((r) => r.detail), ...value.actions.map((a) => a.detail)].join(' ');
+  value.verification = require('./assistant').verifyNumbers(text, [{ rows: [nums.slice(0, 2000)] }]);
   cache.set(key, { at: Date.now(), value });
   if (cache.size > 200) cache.delete(cache.keys().next().value);
   return value;

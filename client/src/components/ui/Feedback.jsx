@@ -1,4 +1,5 @@
 import clsx from 'clsx';
+import { Sticker, stickerFor, useStickers } from './Stickers';
 import { AlertTriangle, Inbox, Loader2, RefreshCw } from 'lucide-react';
 import { errorMessage } from '../../services/api';
 
@@ -17,9 +18,11 @@ export function LoadingBlock({ rows = 5, className }) {
 }
 
 export function EmptyState({ icon: Icon = Inbox, title = 'Nothing here yet', message, action, className }) {
+  const cute = useStickers();
   return (
     <div className={clsx('flex flex-col items-center justify-center px-6 py-12 text-center', className)}>
-      <div className="mb-3 rounded-xl bg-slate-100 p-3 text-slate-400 dark:bg-slate-800"><Icon className="size-6" /></div>
+      {cute ? <Sticker name={stickerFor(title, 1)} size={56} rotate={-6} motion="float" className="mb-3" />
+        : <div className="mb-3 rounded-xl bg-slate-100 p-3 text-slate-400 dark:bg-slate-800"><Icon className="size-6" /></div>}
       <p className="text-sm font-semibold text-slate-800 dark:text-slate-200">{title}</p>
       {message && <p className="mt-1 max-w-md text-sm text-slate-500">{message}</p>}
       {action && <div className="mt-4">{action}</div>}

@@ -226,12 +226,17 @@ JOIN materials m ON m.id = p.material_id
 LEFT JOIN vendors v ON v.id = p.vendor_id
 WHERE p.is_active;
 
-CREATE OR REPLACE VIEW reporting.fact_production AS
+-- weight = GOOD casting weight (castings − rejected) × unit weight; gross_weight = all castings poured
+DROP MATERIALIZED VIEW IF EXISTS reporting.mv_monthly_summary;
+DROP VIEW IF EXISTS reporting.fact_production;
+CREATE VIEW reporting.fact_production AS
 SELECT pe.id AS production_id, pe.entry_no, pe.entry_date AS date, pe.shift, h.heat_no, pe.item_id, i.name AS item,
-       i.customer_id, pe.po_line_id, pe.qty, pe.unit_weight, pe.weight, pe.moulding_type AS hm_mm,
+       i.customer_id, pe.po_line_id, pe.qty, pe.unit_weight,
+       ((pe.qty - COALESCE(q.rejected_qty, 0)) * pe.unit_weight)::numeric(16,3) AS weight, pe.moulding_type AS hm_mm,
        COALESCE(q.rejected_qty, 0) AS rejected_qty,
        pe.qty - COALESCE(q.rejected_qty, 0) AS good_qty,
-       (pe.qty - COALESCE(q.rejected_qty, 0)) * pe.unit_weight AS good_weight
+       ((pe.qty - COALESCE(q.rejected_qty, 0)) * pe.unit_weight)::numeric(16,3) AS good_weight,
+       pe.weight AS gross_weight
 FROM production_entries pe
 JOIN items i ON i.id = pe.item_id
 LEFT JOIN heats h ON h.id = pe.heat_id
@@ -250,26 +255,29 @@ WHERE qi.record_status = 'ACTIVE';
 
 CREATE OR REPLACE VIEW reporting.fact_rejection AS
 SELECT r.id AS rejection_id, qi.inspection_date AS date, qi.item_id, i.name AS item, i.customer_id,
-       d.code AS defect_code, d.name AS defect, d.category AS defect_category, r.qty, r.weight, r.reason, r.root_cause
+       d.code AS defect_code, d.name AS defect, d.category AS defect_category, r.qty, r.weight, r.reason, r.root_cause,
+       r.defect_id, qi.id AS inspection_id, qi.inspection_no, qi.stage, h.heat_no, r.corrective_action, qi.unit_weight
 FROM rejection_records r
 JOIN quality_inspections qi ON qi.id = r.inspection_id AND qi.record_status = 'ACTIVE'
 JOIN items i ON i.id = qi.item_id
-JOIN defects d ON d.id = r.defect_id;
+JOIN defects d ON d.id = r.defect_id
+LEFT JOIN heats h ON h.id = qi.heat_id;
 
 CREATE OR REPLACE VIEW reporting.fact_dispatch AS
 SELECT dl.id AS dispatch_line_id, d.id AS dispatch_id, d.dispatch_no, d.dispatch_date AS date, d.customer_id,
-       c.name AS customer, p.po_number, l.id AS po_line_id, l.item_id, i.name AS item, dl.qty, dl.weight,
+       c.name AS customer, p.po_number, dl.po_line_id, dl.item_id, i.name AS item, dl.qty, dl.weight,
        d.vehicle_no, d.invoice_no, d.delivery_status, l.committed_date,
        (d.dispatch_date - l.committed_date) AS delay_days,
        CASE WHEN l.committed_date IS NULL THEN 'NO_COMMITMENT'
             WHEN d.dispatch_date < l.committed_date THEN 'EARLY'
             WHEN d.dispatch_date = l.committed_date THEN 'ON_TIME'
-            ELSE 'DELAYED' END AS delivery_performance
+            ELSE 'DELAYED' END AS delivery_performance,
+       dl.line_value AS sale_value
 FROM dispatch_lines dl
 JOIN dispatches d ON d.id = dl.dispatch_id AND d.status = 'ACTIVE'
-JOIN customer_po_lines l ON l.id = dl.po_line_id
-JOIN customer_pos p ON p.id = l.po_id
-JOIN items i ON i.id = l.item_id
+LEFT JOIN customer_po_lines l ON l.id = dl.po_line_id
+LEFT JOIN customer_pos p ON p.id = l.po_id
+JOIN items i ON i.id = dl.item_id
 JOIN customers c ON c.id = d.customer_id;
 
 CREATE OR REPLACE VIEW reporting.po_line_status AS

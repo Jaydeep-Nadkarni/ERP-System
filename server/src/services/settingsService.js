@@ -23,11 +23,18 @@ const DEFAULT_SETTINGS = {
   'quality.rejectionAlertPct': { value: 5, description: 'Item rejection % (7 days) that raises an alert (BR-73)' },
   'quality.repeatDefectCount': { value: 3, description: 'Same defect on N inspections in 7 days ⇒ alert (BR-73)' },
   'quality.rejectionCostPerKg': { value: null, description: 'Costing rate ₹/kg for rejection cost (BR-71). Empty = not shown' },
+  'hr.standardWorkingDays': { value: 26, description: 'Working days per month assumed for daily-wage workers when no muster/attendance is entered' },
+  'hr.pfEmployerPct': { value: 12, description: 'Employer PF contribution % of basic (labour cost)' },
+  'hr.pfWageCeiling': { value: 15000, description: 'Monthly basic ceiling for employer PF (₹)' },
+  'hr.esiEmployerPct': { value: 3.25, description: 'Employer ESI contribution % of gross (labour cost)' },
+  'hr.esiGrossLimit': { value: 21000, description: 'ESI applies when monthly gross is at or below this (₹)' },
   'hr.contractRateUnit': { value: 'PER_KG', description: 'Unit of contract worker rates: PER_KG or PER_PIECE (BR-81)' },
   'alerts.scanIntervalMinutes': { value: 15, description: 'Scheduled alert evaluation interval (BR-91)' },
   'infra.diskWarnPct': { value: 85, description: 'Disk usage % that raises an infrastructure alert' },
   'infra.backupMaxAgeHours': { value: 26, description: 'Alert when the last successful backup is older than N hours' },
   'company.name': { value: 'Mangesh Alloys', description: 'Company name shown in reports' },
+  'ai.enabled': { value: true, description: 'AI assistant switched on for the whole system (chat, AI page and insights)' },
+  'ai.askButton': { value: true, description: 'Show the floating "Ask AI" button on every page' },
   'system.demoData': { value: false, description: 'Shows the "Development / demo data" banner. Set false after importing real data.' },
 };
 

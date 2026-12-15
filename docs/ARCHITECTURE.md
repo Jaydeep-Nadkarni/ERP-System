@@ -30,12 +30,12 @@ server/src
 ├── server.js              HTTP + Socket.IO bootstrap, job scheduler start, graceful shutdown
 ├── config/                env (Zod-validated), logger (pino), prisma client, permissions catalog
 ├── middleware/            authenticate, requirePermission, validate, errorHandler, upload
-├── routes/                one router per module, mounted under /api/v1
-├── controllers/           thin HTTP adapters (parse → service → respond)
+├── routes/                one router per module (/api/v1); handlers are thin (validate → service → respond),
+│                          so a separate controllers/ layer was not needed
 ├── services/              business logic (inventory, purchase, customerPo, dispatch, production,
 │                          quality, hr, it, alerts, notifications, analytics, import, export, audit)
-├── repositories/          reusable Prisma query builders (list/paginate/filter, generic CRUD)
-├── validators/            Zod schemas per module
+├── services/resourceService.js + config/resources.js  generic CRUD (the repository layer)
+├── validators/            shared Zod field types (route schemas are declared next to each route)
 ├── jobs/                  scheduled tasks (alert scan, snapshots, MV refresh, backup monitor)
 ├── sockets/               Socket.IO auth + rooms (user:<id>, dept:<code>, perm:<key>)
 └── utils/                 decimal helpers, dates/FY, pagination, errors, normalise names
@@ -144,7 +144,7 @@ Power BI connects **directly to PostgreSQL** with the read-only role `powerbi_ro
   schemas/roles) and `backup` (scheduled `pg_dump`, 7 daily + 4 weekly retained) for local use; the
   `api` and `web` (Nginx serving the built SPA and proxying `/api` + `/socket.io`) services are in the
   `full` profile for production-like runs.
-* All secrets come from `.env` (see `.env.example`); nothing is hard-coded.
+* All secrets come from `server/.env` (see `.env.example`); nothing is hard-coded.
 * Logs: structured JSON (pino) to stdout and `server/logs/app.log`.
 
 ## 7. Key decisions (ADR summary)

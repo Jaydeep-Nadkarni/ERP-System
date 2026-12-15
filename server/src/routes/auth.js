@@ -21,6 +21,8 @@ router.post('/logout', authenticate, asyncHandler(async (req, res) => {
 
 router.get('/me', authenticate, asyncHandler(async (req, res) => res.json(await auth.me(req.user.id))));
 
+router.put('/preferences', authenticate, validate(z.object({}).passthrough()), asyncHandler(async (req, res) => res.json(await auth.savePreferences(req.user.id, req.body))));
+
 router.post('/change-password', authenticate, validate(z.object({ currentPassword: z.string().min(1), newPassword: z.string().min(8).max(200) })), asyncHandler(async (req, res) => {
   await auth.changePassword(ctxOf(req), req.body, req.sessionId);
   res.json({ ok: true });

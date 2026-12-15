@@ -12,8 +12,8 @@ const view = requirePermission('dispatch.view');
 router.get('/', view, asyncHandler(async (req, res) => {
   const r = await svc.list(exportQuery(req));
   if (await exportIfRequested(req, res, r.data.flatMap((d) => d.lines.map((l) => ({
-    dispatchNo: d.dispatchNo, dispatchDate: d.dispatchDate, customer: d.customer.name, poNumber: l.poLine.po.poNumber, item: l.poLine.item.name, qty: l.qty, weight: l.weight,
-    boxes: l.boxes, vehicleNo: d.vehicleNo, invoiceNo: d.invoiceNo, challanNo: d.challanNo, committedDate: l.poLine.committedDate, delayDays: l.delayDays, performance: l.performance, status: d.status, deliveryStatus: d.deliveryStatus,
+    dispatchNo: d.dispatchNo, dispatchDate: d.dispatchDate, customer: d.customer.name, poNumber: l.poLine?.po.poNumber || '', item: l.item?.name || l.poLine?.item.name, qty: l.qty, weight: l.weight,
+    boxes: l.boxes, vehicleNo: d.vehicleNo, invoiceNo: d.invoiceNo, challanNo: d.challanNo, committedDate: l.poLine?.committedDate || null, delayDays: l.delayDays, performance: l.performance, status: d.status, deliveryStatus: d.deliveryStatus,
   }))), { name: 'Dispatches' })) return;
   res.json(r);
 }));

@@ -200,7 +200,7 @@ async function main() {
 
   // ───── targets ─────
   for (let m = START; !m.isAfter(TODAY, 'month'); m = m.add(1, 'month')) {
-    await prisma.productionTarget.create({ data: { periodType: 'MONTH', periodStart: m.toDate(), targetWeight: 48000, remarks: 'Demo monthly target' } });
+    await prisma.productionTarget.create({ data: { periodType: 'MONTH', periodStart: m.toDate(), targetWeight: 75000, remarks: 'Demo monthly target' } });
   }
 
   // ───── simulation ─────

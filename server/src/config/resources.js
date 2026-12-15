@@ -153,7 +153,8 @@ const resources = {
     include: { employee: { select: { id: true, name: true, employeeCode: true } } },
     schema: z.object({
       employeeId: id(), effectiveFrom: date(), salaryRate: dec({ min: 0 }), rateUnit: z.enum(['PER_DAY', 'PER_MONTH', 'PER_KG', 'PER_PIECE']).default('PER_DAY'),
-      workingHours: decOpt({ min: 0 }), otType: strOpt(20), otRate: decOpt({ min: 0 }), transportAllowance: decOpt({ min: 0 }), remarks: strOpt(),
+      workingHours: decOpt({ min: 0 }), otType: strOpt(20), otRate: decOpt({ min: 0 }), transportAllowance: decOpt({ min: 0 }),
+      hra: decOpt({ min: 0 }), conveyance: decOpt({ min: 0 }), otherAllowance: decOpt({ min: 0 }), remarks: strOpt(),
     }),
   },
   attendance: {
@@ -189,7 +190,7 @@ const resources = {
     permissions: { view: ['production.view', 'analytics.view'], write: 'production.plan.manage' },
     searchFields: ['remarks'], sortable: ['periodStart', 'periodType'], defaultSort: { periodStart: 'desc' },
     filters: { periodType: 'string', mouldingType: 'enum' },
-    schema: z.object({ periodType: z.enum(['DAY', 'MONTH']), periodStart: date(), mouldingType: MOULDING.nullable().optional(), targetWeight: decOpt({ min: 0 }), targetQty: decOpt({ min: 0 }), remarks: strOpt() }),
+    schema: z.object({ periodType: z.literal('MONTH').default('MONTH'), periodStart: z.preprocess((v) => (typeof v === 'string' && /^\d{4}-\d{2}$/.test(v) ? `${v}-01` : v), date()).transform((d) => new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), 1))), mouldingType: MOULDING.nullable().optional(), targetWeight: decOpt({ min: 0 }), targetQty: decOpt({ min: 0 }), remarks: strOpt() }),
   },
   // ───── IT (restricted) ─────
   'it-assets': {

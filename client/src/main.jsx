@@ -8,6 +8,7 @@ import App from './App';
 import { AuthProvider } from './context/AuthContext';
 import { ThemeProvider } from './context/ThemeContext';
 import { SocketProvider } from './context/SocketContext';
+import { PrefsProvider } from './context/PrefsContext';
 
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -21,10 +22,12 @@ createRoot(document.getElementById('root')).render(
       <ThemeProvider>
         <BrowserRouter>
           <AuthProvider>
-            <SocketProvider>
-              <App />
-              <Toaster position="bottom-right" richColors closeButton duration={5000} />
-            </SocketProvider>
+            <PrefsProvider>
+              <SocketProvider>
+                <App />
+                <Toaster position="bottom-right" richColors closeButton duration={5000} />
+              </SocketProvider>
+            </PrefsProvider>
           </AuthProvider>
         </BrowserRouter>
       </ThemeProvider>

@@ -45,14 +45,14 @@ export const Select = forwardRef(function Select({ className, invalid, options =
   );
 });
 
-export function Checkbox({ label, className, ...rest }) {
+export const Checkbox = forwardRef(function Checkbox({ label, className, ...rest }, ref) {
   return (
     <label className={clsx('inline-flex cursor-pointer items-center gap-2 text-sm text-slate-700 dark:text-slate-300', className)}>
-      <input type="checkbox" className="size-4 rounded border-slate-300 text-brand-600 accent-brand-700" {...rest} />
+      <input ref={ref} type="checkbox" className="size-4 rounded border-slate-300 text-brand-600 accent-brand-700" {...rest} />
       {label}
     </label>
   );
-}
+});
 
 /** Read-only value display used for auto-filled master information. */
 export function ReadValue({ label, value, mono, className }) {

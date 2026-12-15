@@ -78,6 +78,7 @@ const PERMISSIONS = {
   'admin.roles': 'Manage roles and permissions',
   'admin.settings': 'Manage system settings',
   'audit.view': 'View audit trail',
+  'finance.view': 'View revenue, expenditure, labour cost totals and margin',
 };
 
 const ALL = Object.keys(PERMISSIONS);
@@ -92,7 +93,7 @@ const ROLES = [
     code: 'MANAGEMENT', name: 'Management', dept: null,
     permissions: [...base, 'analytics.view', 'inventory.view', 'purchase.view', 'prices.view', 'po.view', 'production.view',
       'quality.view', 'dispatch.view', 'hr.view', 'hr.salary.view', 'safety.view', 'safety.manage', 'kpi.manage', 'alerts.manage',
-      'po.close', 'po.adjust.approve', 'audit.view', 'inventory.adjust.approve', 'inventory.verify.approve', 'purchase.order.approve'],
+      'po.close', 'po.adjust.approve', 'audit.view', 'finance.view', 'inventory.adjust.approve', 'inventory.verify.approve', 'purchase.order.approve'],
   },
   {
     code: 'PRODUCTION_MANAGER', name: 'Production Manager', dept: 'PROD',

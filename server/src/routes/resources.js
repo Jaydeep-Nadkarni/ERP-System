@@ -8,7 +8,7 @@ router.get('/:resource', asyncHandler(async (req, res) => {
   const result = await svc.list(req.user, req.params.resource, exportQuery(req));
   const cfg = svc.getConfig(req.params.resource);
   if (await exportIfRequested(req, res, result.data, { name: cfg.label + 's' })) return;
-  res.json({ ...result, permissions: { write: svc.canWrite(req.user, cfg) } });
+  res.json({ ...result, entity: cfg.model, permissions: { write: svc.canWrite(req.user, cfg) } });
 }));
 
 router.get('/:resource/:id', asyncHandler(async (req, res) => res.json(await svc.get(req.user, req.params.resource, req.params.id))));

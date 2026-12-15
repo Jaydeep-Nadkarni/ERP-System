@@ -28,6 +28,8 @@ const { addDays } = require('../../utils/dates');
 const { badRequest, notFound, conflict, forbidden } = require('../../utils/errors');
 const { hasPermission } = require('../../middleware/auth');
 const { buildExport } = require('../exportService');
+const { normalizeHeatCode } = require('../../utils/heatCode');
+const { nextDocNo } = require('../sequenceService');
 
 const IMPORT_DIR = path.join(env.uploadDir, 'imports');
 const MAX_ROWS = 50000;
@@ -192,7 +194,19 @@ async function buildLookups() {
     prisma.employee.findMany({ where: { deletedAt: null }, select: { id: true, nameKey: true } }),
   ]);
   const byKey = (arr) => new Map(arr.map((x) => [x.nameKey, x]));
-  return { materials: byKey(materials), vendors: byKey(vendors), customers: byKey(customers), items: byKey(items), uoms: new Map(uoms.map((u) => [u.code, u])), employees: new Map(employees.map((e) => [e.nameKey, e])) };
+  // PO lines by "<PO number>|<item>" (and with customer) for linking production / dispatch history
+  const lines = await prisma.customerPOLine.findMany({ select: { id: true, itemId: true, unitWeight: true, po: { select: { poNumber: true, customerId: true } } } });
+  const itemKeyById = new Map(items.map((i) => [i.id, i.nameKey]));
+  const poLines = new Map();
+  for (const l of lines) {
+    const base = `${nameKey(l.po.poNumber)}|${itemKeyById.get(l.itemId)}`;
+    poLines.set(`${base}|${l.po.customerId}`, l);
+    poLines.set(base, poLines.has(base) ? 'AMBIGUOUS' : l);
+  }
+  const defects = await prisma.defect.findMany({ where: { deletedAt: null } });
+  const defectMap = new Map();
+  for (const d of defects) { defectMap.set(nameKey(d.name), d); defectMap.set(nameKey(d.code), d); }
+  return { materials: byKey(materials), vendors: byKey(vendors), customers: byKey(customers), items: byKey(items), uoms: new Map(uoms.map((u) => [u.code, u])), employees: new Map(employees.map((e) => [e.nameKey, e])), poLines, defects: defectMap };
 }
 
 // ───────────────────────────── validation ─────────────────────────────
@@ -253,6 +267,24 @@ function needRef(rec, map, name, label, options, createKind) {
   return null;
 }
 
+function fixHeat(rec, options) {
+  const v = rec.values;
+  if (!v.heatNo) return;
+  if (nameKey(v.heatNo) === 'STOCK') return;
+  const r = normalizeHeatCode(v.heatNo, v.date);
+  if (r.changed && options.fixHeatCodes) { rec.calc.originalHeatNo = String(v.heatNo); v.heatNo = r.heatNo; rec.messages.push(r.note); if (rec.status === 'VALID') rec.status = 'WARNING'; }
+  else if (r.mismatch) { rec.messages.push(r.note); if (rec.status === 'VALID') rec.status = 'WARNING'; }
+}
+
+function findPoLine(L, poNumber, itemName, customerId) {
+  if (!poNumber) return null;
+  const base = `${nameKey(poNumber)}|${nameKey(itemName)}`;
+  const withCust = customerId ? L.poLines.get(`${base}|${customerId}`) : null;
+  if (withCust) return withCust;
+  const l = L.poLines.get(base);
+  return l && l !== 'AMBIGUOUS' ? l : null;
+}
+
 async function validateBusiness(targetKey, rec, options, L, seen) {
   const v = rec.values;
   const dupKey = (k) => {
@@ -297,10 +329,20 @@ async function validateBusiness(targetKey, rec, options, L, seen) {
         const exists = await prisma.materialInward.findFirst({ where: { materialId: m.id, inwardDate: v.date, qty: v.qty, billNo: v.billNo || null, status: 'ACTIVE' } });
         if (exists) { rec.status = 'DUPLICATE'; rec.messages.push(`Same inward already recorded (${exists.inwardNo})`); }
       }
+      if (m && !m.pending && rec.calc.kind === 'OPENING') {
+        // an opening entry for the same material/date/qty that has not been reversed
+        const exists = await prisma.inventoryTransaction.findFirst({ where: { materialId: m.id, type: 'OPENING', txnDate: v.date, qty: v.qty, reversedBy: null } });
+        if (exists) { rec.status = 'DUPLICATE'; rec.messages.push('Same opening balance already recorded'); }
+      }
+      if (m && !m.pending && rec.calc.kind === 'ADJUSTMENT') {
+        const exists = await prisma.stockAdjustment.findFirst({ where: { materialId: m.id, adjustmentDate: v.date, qty: v.qty, status: 'APPROVED' } });
+        if (exists) { rec.status = 'DUPLICATE'; rec.messages.push('Same stock adjustment already recorded'); }
+      }
       return;
     }
     case 'rm-used': {
       if (options.skipZeroQty && v.qty && D(v.qty).isZero()) { rec.status = 'SKIP'; rec.messages.push('Quantity is 0'); return; }
+      fixHeat(rec, options);
       const m = needRef(rec, L.materials, v.material, 'Material', options, 'material');
       if (v.qty && D(v.qty).lt(0)) { rec.status = 'ERROR'; rec.messages.push('Quantity cannot be negative'); }
       if (m && !m.pending && v.units && m.uom.code !== v.units) { rec.messages.push(`Unit ${v.units} differs from material unit ${m.uom.code}`); if (rec.status === 'VALID') rec.status = 'WARNING'; }
@@ -318,7 +360,7 @@ async function validateBusiness(targetKey, rec, options, L, seen) {
       const m = needRef(rec, L.materials, v.material, 'Material', options, 'material');
       if (dupKey(nameKey(v.material))) return;
       if (m && !m.pending) {
-        const exists = await prisma.inventoryTransaction.findFirst({ where: { materialId: m.id, type: 'OPENING', txnDate: new Date(options.openingDate) } });
+        const exists = await prisma.inventoryTransaction.findFirst({ where: { materialId: m.id, type: 'OPENING', txnDate: new Date(options.openingDate), reversedBy: null } });
         if (exists) { rec.status = 'DUPLICATE'; rec.messages.push('Opening balance already recorded for this date'); }
         if (options.updateMinStock && v.minStock !== null && m.minStock !== null && !D(m.minStock).eq(v.minStock)) rec.messages.push(`Minimum stock will change ${num(m.minStock)} → ${num(v.minStock)}`);
       }
@@ -332,6 +374,7 @@ async function validateBusiness(targetKey, rec, options, L, seen) {
       if (!customer) { rec.status = 'ERROR'; rec.messages.push('Customer cannot be determined (not in row and item has no customer)'); return; }
       rec.calc.customerKey = customer.pending ? nameKey(customer.name) : customer.nameKey;
       rec.calc.customerName = customer.name;
+      if (!v.poNumber && options.skipNoPoNumber) { rec.status = 'SKIP'; rec.messages.push('No PO number — skipped by choice (enter manually later)'); return; }
       if (!v.poNumber) { rec.messages.push('No PO number — a reference-pending PO will be created'); if (rec.status === 'VALID') rec.status = 'WARNING'; }
       if (v.orderQty && D(v.orderQty).lte(0)) { rec.status = 'ERROR'; rec.messages.push('Order quantity must be greater than 0'); }
       if (item && v.orderQty) rec.calc.totalWeight = num(D(v.orderQty).times(item.unitWeight));
@@ -348,6 +391,53 @@ async function validateBusiness(targetKey, rec, options, L, seen) {
       const item = needRef(rec, L.items, v.item, 'Item', options, null);
       if (item && v.unitWeight && !D(item.unitWeight).eq(v.unitWeight)) rec.messages.push(`Unit weight ${num(v.unitWeight)} differs from item master ${num(item.unitWeight)}`);
       if (item) rec.calc.totalWeight = num(D(v.qty || 0).times(v.unitWeight || item.unitWeight));
+      return;
+    }
+    case 'production-history': {
+      const item = needRef(rec, L.items, v.item, 'Item', options, null);
+      if (!item) return;
+      fixHeat(rec, options);
+      const castings = v.castings ?? (v.boxesPoured !== null ? D(v.boxesPoured).times(v.boxQty || item.qtyPerBox || 1) : null);
+      if (!castings || D(castings).lte(0)) { rec.status = 'SKIP'; rec.messages.push('No castings poured'); return; }
+      rec.calc.castings = num(castings);
+      rec.calc.inHouseRej = num(v.inHouseRej || 0);
+      if (D(rec.calc.inHouseRej).gt(castings)) { rec.messages.push(`In-house rejection ${rec.calc.inHouseRej} exceeds castings poured ${num(castings)} — the excess is recorded as a separate rejection (as in the workbook)`); if (rec.status === 'VALID') rec.status = 'WARNING'; }
+      rec.calc.good = num(D(castings).gt(rec.calc.inHouseRej) ? D(castings).minus(rec.calc.inHouseRej) : D(0));
+      const customer = v.customer ? L.customers.get(nameKey(v.customer)) : null;
+      if (v.poNumber) {
+        const line = findPoLine(L, v.poNumber, v.item, customer?.id || item.customerId);
+        if (line) rec.calc.poLineId = line.id;
+        else { rec.messages.push(`PO ${v.poNumber} / ${v.item} not found — stored without PO link`); if (rec.status === 'VALID') rec.status = 'WARNING'; }
+      }
+      if (v.unitWeight && !D(item.unitWeight).eq(v.unitWeight)) rec.messages.push(`Unit weight ${num(v.unitWeight)} (sheet) differs from item master ${num(item.unitWeight)} — sheet value kept`);
+      return;
+    }
+    case 'dispatch-history': {
+      const item = needRef(rec, L.items, v.item, 'Item', options, null);
+      const customer = needRef(rec, L.customers, v.customer, 'Customer', options, 'customer');
+      if (!item || !customer) return;
+      if (!v.qty || D(v.qty).lte(0)) { rec.status = 'SKIP'; rec.messages.push('Quantity is 0'); return; }
+      if (v.poNumber) {
+        const line = findPoLine(L, v.poNumber, v.item, customer.id);
+        if (line) rec.calc.poLineId = line.id;
+        else { rec.messages.push(`PO ${v.poNumber} / ${v.item} not found — stored without PO link`); if (rec.status === 'VALID') rec.status = 'WARNING'; }
+      } else { rec.messages.push('No PO number — stored as dispatch without PO'); if (rec.status === 'VALID') rec.status = 'WARNING'; }
+      return;
+    }
+    case 'rejection-details': {
+      const item = needRef(rec, L.items, v.item, 'Item', options, null);
+      if (!item) return;
+      // REJECTION dates are inspection dates (often days after pouring), so the heat code is not
+      // checked against them. Matching tries the heat as typed and its month-corrected form.
+      if (v.heatNo) {
+        const alt = normalizeHeatCode(v.heatNo, v.date);
+        rec.calc.heatCandidates = [...new Set([String(v.heatNo).trim(), alt.heatNo])];
+      }
+      if (!v.qty || D(v.qty).lte(0)) { rec.status = 'SKIP'; rec.messages.push('Rejected quantity is 0'); return; }
+      const t = nameKey(v.type);
+      rec.calc.stage = t.startsWith('VENDOR') ? 'VENDOR' : t.startsWith('CUSTOMER') ? 'CUSTOMER_END' : 'FINAL';
+      if (!v.defect) { rec.messages.push('No defect named — recorded as "Unspecified"'); if (rec.status === 'VALID') rec.status = 'WARNING'; }
+      else if (!L.defects.get(nameKey(v.defect))) { rec.messages.push(`Defect "${v.defect}" will be added to the defect master`); if (rec.status === 'VALID') rec.status = 'WARNING'; }
       return;
     }
     default:
@@ -572,6 +662,114 @@ async function processRow(tx, ctx, target, rec, opts, L, batchId, records, poGro
       poGroups.planLines.push({ itemId: item.id, plannedQty: v.qty, unitWeight: v.unitWeight || item.unitWeight, priority: ['HIGH', 'MEDIUM', 'LOW'].includes(nameKey(v.priority)) ? nameKey(v.priority) : 'MEDIUM', mouldingType: v.mouldingType || item.mouldingType });
       return;
     }
+    case 'production-history': {
+      const item = L.items.get(nameKey(v.item));
+      const isStock = v.heatNo && nameKey(v.heatNo) === 'STOCK';
+      const heatId = v.heatNo && !isStock ? await inventory.findOrCreateHeat(tx, { heatNo: v.heatNo, date: v.date }) : null;
+      const qty = D(rec.calc.castings);
+      const uw = D(v.unitWeight || item.unitWeight);
+      const notes = [];
+      if (isStock) notes.push('Opening stock (heat recorded as "stock" in workbook)');
+      if (rec.calc.originalHeatNo) notes.push(`Heat typed as ${rec.calc.originalHeatNo} in workbook`);
+      if (v.customerRej && D(v.customerRej).gt(0)) notes.push(`Customer-end rejection ${num(v.customerRej)}`);
+      if (v.vendorRej && D(v.vendorRej).gt(0)) notes.push(`Vendor rejection ${num(v.vendorRej)}`);
+      if (v.poNumber && !rec.calc.poLineId) notes.push(`PO ${v.poNumber} not in order book`);
+      const boxes = v.boxesPoured !== null && Number.isInteger(Number(v.boxesPoured)) ? Number(v.boxesPoured) : null;
+      const e = await tx.productionEntry.create({
+        data: {
+          entryNo: await nextDocNo(tx, 'PRD', v.date), entryDate: v.date, heatId, itemId: item.id, poLineId: rec.calc.poLineId || null, poRef: !rec.calc.poLineId && v.poNumber ? String(v.poNumber).trim().slice(0, 60) : null,
+          qty, unitWeight: uw, weight: qty.times(uw).toDecimalPlaces(3), mouldingType: v.mouldingType || item.mouldingType, boxes,
+          status: 'APPROVED', approvedById: ctx.user.id, approvedAt: new Date(), remarks: notes.join('; ') || null, importBatchId: batchId, createdById: ctx.user.id,
+        },
+      });
+      track('productionEntry', e.id);
+      await poService.postFg(tx, { itemId: item.id, txnDate: v.date, type: 'PRODUCTION', qty, refType: 'ProductionEntry', refId: e.id, userId: ctx.user.id });
+      const rejAll = D(rec.calc.inHouseRej);
+      const rej = rejAll.gt(qty) ? qty : rejAll;
+      const excess = rejAll.minus(rej);
+      const qi = await tx.qualityInspection.create({
+        data: {
+          inspectionNo: await nextDocNo(tx, 'QCI', v.date), inspectionDate: v.date, productionEntryId: e.id, itemId: item.id, heatId, stage: 'FINAL',
+          inspectedQty: qty, acceptedQty: qty.minus(rej), rejectedQty: rej, unitWeight: uw, rejectedWeight: rej.times(uw).toDecimalPlaces(3),
+          remarks: 'Imported from PRODUCTION register', createdById: ctx.user.id,
+        },
+      });
+      track('qualityInspection', qi.id);
+      if (rej.gt(0)) await poService.postFg(tx, { itemId: item.id, txnDate: v.date, type: 'REJECTION', qty: rej.negated(), refType: 'QualityInspection', refId: qi.id, userId: ctx.user.id });
+      if (excess.gt(0)) {
+        // rejection larger than this pour (castings from earlier pours rejected now) — keep the workbook total
+        const qx = await tx.qualityInspection.create({
+          data: {
+            inspectionNo: await nextDocNo(tx, 'QCI', v.date), inspectionDate: v.date, productionEntryId: e.id, itemId: item.id, heatId, stage: 'FINAL',
+            inspectedQty: 0, acceptedQty: 0, rejectedQty: excess, unitWeight: uw, rejectedWeight: excess.times(uw).toDecimalPlaces(3),
+            remarks: `Rejection exceeding castings of ${e.entryNo} (workbook row ${rec.rowNumber})`, createdById: ctx.user.id,
+          },
+        });
+        track('qualityInspection', qx.id);
+        await poService.postFg(tx, { itemId: item.id, txnDate: v.date, type: 'REJECTION', qty: excess.negated(), refType: 'QualityInspection', refId: qx.id, userId: ctx.user.id });
+      }
+      return;
+    }
+    case 'dispatch-history': {
+      const item = L.items.get(nameKey(v.item));
+      const customer = await ensureMaster(tx, 'customer', v.customer, L, batchId, records);
+      const key = `${v.date.toISOString()}|${customer.id}|${nameKey(v.billNo) || `ROW${rec.rowNumber}`}`;
+      poGroups.dispatches = poGroups.dispatches || new Map();
+      if (!poGroups.dispatches.has(key)) poGroups.dispatches.set(key, { date: v.date, customerId: customer.id, billNo: v.billNo ? String(v.billNo).trim() : null, lines: [], rows: [] });
+      const g = poGroups.dispatches.get(key);
+      const uw = D(v.unitWeight || item.unitWeight);
+      g.lines.push({ poLineId: rec.calc.poLineId || null, itemId: item.id, qty: D(v.qty), unitWeight: uw, weight: D(v.qty).times(uw).toDecimalPlaces(3), lineValue: v.value ?? null, remarks: v.poNumber && !rec.calc.poLineId ? `PO ${v.poNumber} not in order book` : null });
+      g.rows.push(rec.rowNumber);
+      return;
+    }
+    case 'rejection-details': {
+      const item = L.items.get(nameKey(v.item));
+      const defectName = v.defect ? cleanName(v.defect) : 'Unspecified';
+      let defect = L.defects.get(nameKey(defectName));
+      if (!defect) {
+        defect = await tx.defect.create({ data: { code: await ensureMasterCode(tx, 'DEF'), name: defectName, category: 'Imported' } });
+        L.defects.set(nameKey(defectName), defect);
+        track('defect', defect.id);
+      }
+      const uw = D(v.unitWeight || item.unitWeight);
+      const qty = D(v.qty);
+      const reason = [v.moulder && `Moulder: ${v.moulder}`, v.grade && `Grade: ${v.grade}`, v.remarks].filter(Boolean).join('; ') || null;
+      let inspectionId = null;
+      if (rec.calc.stage === 'FINAL') {
+        const near = { gte: addDays(v.date, -3), lte: addDays(v.date, 3) };
+        const where = { itemId: item.id, stage: 'FINAL', recordStatus: 'ACTIVE', productionEntryId: { not: null } };
+        let hit = null;
+        if (rec.calc.heatCandidates) {
+          const cands = await tx.qualityInspection.findMany({ where: { ...where, heat: { heatNo: { in: rec.calc.heatCandidates } } }, select: { id: true, inspectionDate: true } });
+          const t = v.date.getTime();
+          // nearest pour on or before the rejection date; otherwise the nearest after it
+          cands.sort((x, y) => { const dx = t - x.inspectionDate.getTime(); const dy = t - y.inspectionDate.getTime(); return (dx < 0) - (dy < 0) || Math.abs(dx) - Math.abs(dy); });
+          hit = cands[0] || null;
+        }
+        hit = hit
+          || await tx.qualityInspection.findFirst({ where: { ...where, inspectionDate: v.date, rejectedQty: { gt: 0 } } })
+          || await tx.qualityInspection.findFirst({ where: { ...where, inspectionDate: near, rejectedQty: { gt: 0 } }, orderBy: { inspectionDate: 'asc' } });
+        if (hit) inspectionId = hit.id;
+      }
+      if (!inspectionId) {
+        const heatRow = rec.calc.heatCandidates ? await tx.heat.findFirst({ where: { heatNo: { in: rec.calc.heatCandidates } } }) : null;
+        const heatId = heatRow?.id ?? null;
+        const stage = rec.calc.stage === 'FINAL' ? 'IN_HOUSE_UNLINKED' : rec.calc.stage;
+        const qi = await tx.qualityInspection.create({
+          data: {
+            inspectionNo: await nextDocNo(tx, 'QCI', v.date), inspectionDate: v.date, itemId: item.id, heatId, stage,
+            inspectedQty: 0, acceptedQty: 0, rejectedQty: qty, unitWeight: uw, rejectedWeight: qty.times(uw).toDecimalPlaces(3),
+            remarks: stage === 'IN_HOUSE_UNLINKED' ? 'In-house rejection from REJECTION register with no matching production entry' : `${stage === 'VENDOR' ? 'Vendor' : 'Customer-end'} rejection from REJECTION register`,
+            createdById: ctx.user.id,
+          },
+        });
+        track('qualityInspection', qi.id);
+        inspectionId = qi.id;
+      }
+      const rr = await tx.rejectionRecord.create({ data: { inspectionId, defectId: defect.id, qty, weight: qty.times(uw).toDecimalPlaces(3), reason, rootCause: v.rootCause || null, correctiveAction: v.prevention || null } });
+      track('rejectionRecord', rr.id);
+      return;
+    }
     default:
       throw new Error('Unsupported target');
   }
@@ -661,6 +859,27 @@ async function commit(ctx, batchId, { duplicatePolicy = 'skip', confirmOverwrite
         }
       }
     }
+    if (batch.target === 'dispatch-history' && poGroups.dispatches?.size) {
+      for (const g of poGroups.dispatches.values()) {
+        await tx.$executeRawUnsafe('SAVEPOINT import_dsp');
+        const recCount = records.length;
+        try {
+          const d = await tx.dispatch.create({
+            data: {
+              dispatchNo: await nextDocNo(tx, 'DSP', g.date), dispatchDate: g.date, customerId: g.customerId, invoiceNo: g.billNo,
+              remarks: 'Imported from DISPATCH register', importBatchId: batch.id, createdById: ctx.user.id, lines: { create: g.lines },
+            },
+          });
+          records.push({ batchId: batch.id, entity: 'dispatch', entityId: String(d.id), action: 'CREATED' });
+          for (const l of g.lines) await poService.postFg(tx, { itemId: l.itemId, txnDate: g.date, type: 'DISPATCH', qty: l.qty.negated(), refType: 'Dispatch', refId: d.id, userId: ctx.user.id });
+          await tx.$executeRawUnsafe('RELEASE SAVEPOINT import_dsp');
+        } catch (e) {
+          await tx.$executeRawUnsafe('ROLLBACK TO SAVEPOINT import_dsp');
+          records.length = recCount;
+          for (const rn of g.rows) { const r = results.find((x) => x.rowNumber === rn); if (r) { r.outcome = 'FAILED'; r.message = `Dispatch ${g.billNo || ''}: ${e.message}`; } }
+        }
+      }
+    }
     if (batch.target === 'production-plan' && poGroups.planLines?.length) {
       const plan = await productionService.savePlan(ctx, { month: opts.month, name: opts.planName || `${batch.sheetName} ${opts.month}`, lines: poGroups.planLines }, { tx, importBatchId: batch.id });
       records.push({ batchId: batch.id, entity: 'productionPlan', entityId: String(plan.id), action: 'CREATED' });
@@ -730,6 +949,36 @@ async function rollback(ctx, batchId, reason) {
           if (!l) break;
           if (l._count.dispatchLines || l._count.productionEntries) { blockers.push(`PO line #${id} has production/dispatch records`); break; }
           await tx.customerPOLine.delete({ where: { id } });
+          break;
+        }
+        case 'productionEntry': {
+          const e = await tx.productionEntry.findUnique({ where: { id } });
+          if (e && e.recordStatus === 'ACTIVE') {
+            await tx.productionEntry.update({ where: { id }, data: { recordStatus: 'REVERSED', reversedAt: new Date(), reversalReason: `Import batch #${batch.id} rolled back: ${reason}` } });
+            if (e.status === 'APPROVED') await poService.postFg(tx, { itemId: e.itemId, txnDate: e.entryDate, type: 'REVERSAL', qty: D(e.qty).negated(), refType: 'ProductionEntry', refId: e.id, remarks: 'Import rollback', userId: ctx.user.id });
+          }
+          break;
+        }
+        case 'qualityInspection': {
+          const q = await tx.qualityInspection.findUnique({ where: { id } });
+          if (q && q.recordStatus === 'ACTIVE') {
+            await tx.qualityInspection.update({ where: { id }, data: { recordStatus: 'REVERSED' } });
+            if (q.stage === 'FINAL' && D(q.rejectedQty).gt(0)) await poService.postFg(tx, { itemId: q.itemId, txnDate: q.inspectionDate, type: 'REVERSAL', qty: q.rejectedQty, refType: 'QualityInspection', refId: q.id, remarks: 'Import rollback', userId: ctx.user.id });
+          }
+          break;
+        }
+        case 'dispatch': {
+          const d = await tx.dispatch.findUnique({ where: { id }, include: { lines: true } });
+          if (d && d.status === 'ACTIVE') {
+            await tx.dispatch.update({ where: { id }, data: { status: 'REVERSED', reversedAt: new Date(), reversalReason: `Import batch #${batch.id} rolled back: ${reason}` } });
+            for (const l of d.lines) await poService.postFg(tx, { itemId: l.itemId, txnDate: d.dispatchDate, type: 'REVERSAL', qty: l.qty, refType: 'Dispatch', refId: d.id, remarks: 'Import rollback', userId: ctx.user.id });
+          }
+          break;
+        }
+        case 'rejectionRecord': await tx.rejectionRecord.delete({ where: { id } }).catch(() => {}); break;
+        case 'defect': {
+          await tx.$executeRawUnsafe('SAVEPOINT rb_defect');
+          try { await tx.defect.delete({ where: { id } }); await tx.$executeRawUnsafe('RELEASE SAVEPOINT rb_defect'); } catch { await tx.$executeRawUnsafe('ROLLBACK TO SAVEPOINT rb_defect'); }
           break;
         }
         case 'productionPlan': await tx.productionPlan.delete({ where: { id } }).catch(() => {}); break;

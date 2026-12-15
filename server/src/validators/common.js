@@ -11,6 +11,7 @@ const dec = (opts = {}) => {
   ).transform((v) => String(v));
   if (opts.min !== undefined) s = s.refine((v) => Number(v) >= opts.min, `Must be ≥ ${opts.min}`);
   if (opts.positive) s = s.refine((v) => Number(v) > 0, 'Must be greater than 0');
+  if (opts.max !== undefined) s = s.refine((v) => Number(v) <= opts.max, `Must be ≤ ${opts.max}`);
   return s;
 };
 const decOpt = (opts) => z.preprocess(emptyToNull, dec(opts).nullable()).optional();

@@ -66,7 +66,7 @@ async function createDispatch(ctx, body, { tx: outerTx, importBatchId } = {}) {
       }
       fgUsed.set(l.itemId, (fgUsed.get(l.itemId) || D(0)).plus(qty));
       lineData.push({
-        poLineId: l.id, qty, unitWeight: l.unitWeight, weight: round(qty.times(l.unitWeight), 3),
+        poLineId: l.id, itemId: l.itemId, qty, unitWeight: l.unitWeight, weight: round(qty.times(l.unitWeight), 3),
         boxes: input.boxes ?? (l.qtyPerBox ? Math.ceil(Number(qty) / l.qtyPerBox) : null),
         overrideReason: qty.gt(pending) ? input.overrideReason : null, remarks: input.remarks || null, _itemId: l.itemId,
       });
@@ -104,16 +104,16 @@ async function reverseDispatch(ctx, id, reason) {
     const before = await tx.dispatch.findUnique({ where: { id: Number(id) }, include: { lines: { include: { poLine: { include: { po: true } } } } } });
     if (!before) throw notFound('Dispatch');
     if (before.status === 'REVERSED') throw conflict('Dispatch is already reversed');
-    if (before.lines.some((l) => l.poLine.po.state === 'CLOSED')) throw conflict('A linked PO is closed — reopen it before reversing this dispatch');
+    if (before.lines.some((l) => l.poLine?.po.state === 'CLOSED')) throw conflict('A linked PO is closed — reopen it before reversing this dispatch');
     const after = await tx.dispatch.update({ where: { id: before.id }, data: { status: 'REVERSED', reversedAt: new Date(), reversalReason: reason } });
     for (const l of before.lines) {
-      await po.postFg(tx, { itemId: l.poLine.itemId, txnDate: today(), type: 'REVERSAL', qty: l.qty, refType: 'Dispatch', refId: before.id, remarks: `Reversal: ${reason}`, userId: ctx.user.id });
+      await po.postFg(tx, { itemId: l.itemId, txnDate: today(), type: 'REVERSAL', qty: l.qty, refType: 'Dispatch', refId: before.id, remarks: `Reversal: ${reason}`, userId: ctx.user.id });
     }
     await audit(tx, ctx, { action: 'REVERSE', entity: 'dispatch', entityId: before.id, module: 'dispatch', before: { status: before.status }, after: { status: after.status }, reason });
     return { ...after, lines: before.lines };
   });
   publishChange('dispatch', 'reversed', { id: d.id });
-  publishChange('po', 'dispatched', { lineIds: d.lines.map((l) => l.poLineId) });
+  publishChange('po', 'dispatched', { lineIds: d.lines.map((l) => l.poLineId).filter(Boolean) });
   setImmediate(() => po.evaluatePoAlerts().catch(() => {}));
   return d;
 }
@@ -135,7 +135,7 @@ async function updateDispatchInfo(ctx, id, body) {
 
 const dispatchInclude = {
   customer: { select: { id: true, name: true } },
-  lines: { include: { poLine: { include: { item: { select: { id: true, name: true, code: true } }, po: { select: { id: true, poNumber: true } } } } } },
+  lines: { include: { item: { select: { id: true, name: true, code: true } }, poLine: { include: { item: { select: { id: true, name: true, code: true } }, po: { select: { id: true, poNumber: true } } } } } },
   documents: true,
 };
 
@@ -145,7 +145,7 @@ function decorate(d) {
     totalQty: d.lines.reduce((a, l) => a.plus(l.qty), D(0)),
     totalWeight: d.lines.reduce((a, l) => a.plus(l.weight), D(0)),
     lines: d.lines.map((l) => {
-      const delay = l.poLine.committedDate ? diffDays(d.dispatchDate, l.poLine.committedDate) : null;
+      const delay = l.poLine?.committedDate ? diffDays(d.dispatchDate, l.poLine.committedDate) : null;
       return { ...l, delayDays: delay, performance: delay === null ? 'NO_COMMITMENT' : delay < 0 ? 'EARLY' : delay === 0 ? 'ON_TIME' : 'DELAYED' };
     }),
   };

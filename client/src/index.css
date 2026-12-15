@@ -6,47 +6,99 @@
   --font-sans: "Inter", "Segoe UI Variable", "Segoe UI", ui-sans-serif, system-ui, -apple-system, Roboto, "Helvetica Neue", Arial, sans-serif;
   --font-mono: "JetBrains Mono", "Cascadia Mono", ui-monospace, SFMono-Regular, Consolas, monospace;
 
-  /* Steel blue — primary */
-  --color-brand-50: #f1f5fb;
-  --color-brand-100: #e1e9f5;
-  --color-brand-200: #c3d3ea;
-  --color-brand-300: #96b2d8;
-  --color-brand-400: #628ac1;
-  --color-brand-500: #3f6aa8;
-  --color-brand-600: #2f548c;
-  --color-brand-700: #274472;
-  --color-brand-800: #1d3557;
-  --color-brand-900: #152640;
-  --color-brand-950: #0c1729;
-
-  /* Molten — accent, used sparingly */
-  --color-molten-50: #fff6ed;
-  --color-molten-100: #ffead4;
-  --color-molten-400: #f59e5b;
-  --color-molten-500: #ea7a2e;
-  --color-molten-600: #d1601b;
-  --color-molten-700: #ad4816;
+  /* Brand + accent scales are driven by the selected colour theme (see [data-theme] blocks below) */
+  --color-brand-50: var(--b-50);
+  --color-brand-100: var(--b-100);
+  --color-brand-200: var(--b-200);
+  --color-brand-300: var(--b-300);
+  --color-brand-400: var(--b-400);
+  --color-brand-500: var(--b-500);
+  --color-brand-600: var(--b-600);
+  --color-brand-700: var(--b-700);
+  --color-brand-800: var(--b-800);
+  --color-brand-900: var(--b-900);
+  --color-brand-950: var(--b-950);
+  --color-molten-50: var(--a-50);
+  --color-molten-100: var(--a-100);
+  --color-molten-400: var(--a-400);
+  --color-molten-500: var(--a-500);
+  --color-molten-600: var(--a-600);
+  --color-molten-700: var(--a-700);
 }
 
 :root {
-  --chart-1: #2f548c;
-  --chart-2: #ea7a2e;
-  --chart-3: #0f9d8a;
-  --chart-4: #8a63d2;
-  --chart-5: #d4a72c;
-  --chart-6: #c2416a;
+  /* Polychromatic chart palette — distinct hues, independent of the colour theme */
+  --chart-1: #2563eb; --chart-2: #f97316; --chart-3: #10b981; --chart-4: #8b5cf6;
+  --chart-5: #eab308; --chart-6: #ec4899; --chart-7: #06b6d4; --chart-8: #ef4444;
   --chart-grid: #e5e9f0;
   --chart-axis: #64748b;
 }
 .dark {
-  --chart-1: #4f86e0;
-  --chart-2: #d9732c;
-  --chart-3: #14998a;
-  --chart-4: #9572e0;
-  --chart-5: #b38c22;
-  --chart-6: #d9567f;
+  --chart-1: #60a5fa; --chart-2: #fb923c; --chart-3: #34d399; --chart-4: #a78bfa;
+  --chart-5: #facc15; --chart-6: #f472b6; --chart-7: #22d3ee; --chart-8: #f87171;
   --chart-grid: #263247;
   --chart-axis: #94a3b8;
+}
+
+
+/* ---------- Colour themes ---------- */
+/* Mangesh (default) — olive from the logo, lime accent */
+:root, [data-theme="mangesh"] {
+  --b-50:#f6f6ec; --b-100:#ebebd3; --b-200:#d7d8a9; --b-300:#bbbd78; --b-400:#9a9c4c; --b-500:#7c7e35;
+  --b-600:#62642a; --b-700:#4e5024; --b-800:#41421f; --b-900:#36371b; --b-950:#1d1e0d;
+  --a-50:#f9fce6; --a-100:#f1f8c4; --a-400:#d0e03c; --a-500:#b5c91f; --a-600:#8e9e14; --a-700:#6c7812;
+  --sidebar:#2f301a; --sidebar-dark:#17180c;
+}
+[data-theme="steel"] {
+  --b-50:#f1f5fb; --b-100:#e1e9f5; --b-200:#c3d3ea; --b-300:#96b2d8; --b-400:#628ac1; --b-500:#3f6aa8;
+  --b-600:#2f548c; --b-700:#274472; --b-800:#1d3557; --b-900:#152640; --b-950:#0c1729;
+  --a-50:#fff6ed; --a-100:#ffead4; --a-400:#f59e5b; --a-500:#ea7a2e; --a-600:#d1601b; --a-700:#ad4816;
+  --sidebar:#152640; --sidebar-dark:#0a1424;
+}
+[data-theme="forest"] {
+  --b-50:#effaf5; --b-100:#d8f2e6; --b-200:#b3e4cf; --b-300:#80cfb1; --b-400:#4bb28e; --b-500:#2a9573;
+  --b-600:#1d775c; --b-700:#195f4b; --b-800:#164c3d; --b-900:#133f33; --b-950:#09231d;
+  --a-50:#fefbe8; --a-100:#fdf4c4; --a-400:#f5c935; --a-500:#e5b012; --a-600:#c3880c; --a-700:#9b620d;
+  --sidebar:#123a2f; --sidebar-dark:#08201a;
+}
+[data-theme="graphite"] {
+  --b-50:#f6f7f9; --b-100:#eceef2; --b-200:#d5d9e2; --b-300:#b0b8c9; --b-400:#8592ab; --b-500:#667491;
+  --b-600:#515d78; --b-700:#434c62; --b-800:#3a4153; --b-900:#2b303c; --b-950:#16191f;
+  --a-50:#fff1f2; --a-100:#ffe1e3; --a-400:#f87180; --a-500:#ec4659; --a-600:#d42a42; --a-700:#b11f36;
+  --sidebar:#22262f; --sidebar-dark:#111318;
+}
+[data-theme="copper"] {
+  --b-50:#fcf6f1; --b-100:#f7eadd; --b-200:#eed2ba; --b-300:#e2b38e; --b-400:#d48c5e; --b-500:#c26f3e;
+  --b-600:#a45831; --b-700:#85452b; --b-800:#6b3a28; --b-900:#563123; --b-950:#2e1810;
+  --a-50:#f0fdfa; --a-100:#ccfbf1; --a-400:#2dd4bf; --a-500:#14b8a6; --a-600:#0d9488; --a-700:#0f766e;
+  --sidebar:#3f2419; --sidebar-dark:#1e110b;
+}
+[data-theme="anjali"] {
+  --b-50:#fff0f6; --b-100:#ffe1ee; --b-200:#ffc4de; --b-300:#ff97c4; --b-400:#fb67a7; --b-500:#f0438d;
+  --b-600:#dc2777; --b-700:#b81c62; --b-800:#981a53; --b-900:#7e1948; --b-950:#4d0827;
+  --a-50:#faf5ff; --a-100:#f3e8ff; --a-400:#c084fc; --a-500:#a855f7; --a-600:#9333ea; --a-700:#7e22ce;
+  --sidebar:#7a1747; --sidebar-dark:#2a0c1c;
+  /* light surfaces get a soft blush instead of grey */
+  --color-slate-50:#fff7fa; --color-slate-100:#fdeef4; --color-slate-200:#f7dce8; --color-slate-300:#ecc2d4;
+  --chart-1:#ec4899; --chart-2:#a855f7; --chart-3:#fb923c; --chart-4:#14b8a6; --chart-5:#f472b6; --chart-6:#6366f1; --chart-7:#facc15; --chart-8:#e11d48;
+  --chart-grid:#f6dbe7;
+}
+.dark[data-theme="anjali"] {
+  --chart-1:#f472b6; --chart-2:#c084fc; --chart-3:#fdba74; --chart-4:#5eead4; --chart-5:#f9a8d4; --chart-6:#a5b4fc; --chart-7:#fde047; --chart-8:#fb7185;
+}
+
+/* Dark mode: neutral surfaces tinted to match the colour theme (instead of the default navy slate) */
+:root, [data-theme="mangesh"] { --n-950:#0e0f0a; --n-900:#171812; --n-800:#25261d; --n-700:#3a3b30; --n-600:#57584b; }
+[data-theme="steel"]    { --n-950:#0a0f1a; --n-900:#111827; --n-800:#1e293b; --n-700:#334155; --n-600:#475569; }
+[data-theme="forest"]   { --n-950:#0a100e; --n-900:#111916; --n-800:#1d2824; --n-700:#2f3d38; --n-600:#4b5a54; }
+[data-theme="graphite"] { --n-950:#0c0d10; --n-900:#141518; --n-800:#212328; --n-700:#33363d; --n-600:#4e525b; }
+[data-theme="anjali"]   { --n-950:#150a10; --n-900:#1f1018; --n-800:#301a26; --n-700:#482837; --n-600:#6a3d52; }
+[data-theme="copper"]   { --n-950:#110d0b; --n-900:#1a1512; --n-800:#28211d; --n-700:#3c332e; --n-600:#5a4f49; }
+.dark {
+  --color-slate-950: var(--n-950); --color-slate-900: var(--n-900); --color-slate-800: var(--n-800);
+  --color-slate-700: var(--n-700); --color-slate-600: var(--n-600);
+  --sidebar-dark: var(--n-900);
+  --chart-grid: var(--n-800);
 }
 
 html, body, #root { height: 100%; }
@@ -57,10 +109,23 @@ body {
 .tabular { font-variant-numeric: tabular-nums; }
 ::selection { @apply bg-brand-200 text-brand-950; }
 
-/* scrollbars */
-* { scrollbar-width: thin; scrollbar-color: rgb(148 163 184 / 0.5) transparent; }
-*::-webkit-scrollbar { width: 9px; height: 9px; }
+/* scrollbars — slim, no ▲▼ arrow buttons.
+   Chrome/Edge ignore ::-webkit-scrollbar (and fall back to the Windows bar with arrows) as soon as the standard
+   scrollbar-width / scrollbar-color are set, so those are only given to Firefox. */
+*::-webkit-scrollbar { width: 8px; height: 8px; background: transparent; }
+*::-webkit-scrollbar-button { display: none; width: 0; height: 0; }
+*::-webkit-scrollbar-track, *::-webkit-scrollbar-corner { background: transparent; }
 *::-webkit-scrollbar-thumb { background: rgb(148 163 184 / 0.45); border-radius: 9px; border: 2px solid transparent; background-clip: padding-box; }
+*::-webkit-scrollbar-thumb:hover { background-color: rgb(100 116 139 / 0.6); }
+@supports not selector(::-webkit-scrollbar) {
+  * { scrollbar-width: thin; scrollbar-color: rgb(148 163 184 / 0.5) transparent; }
+}
+/* sidebar, top bar and slide-over panels: scrollbar invisible until hovered */
+.scroll-quiet { scrollbar-width: none; }
+.scroll-quiet::-webkit-scrollbar { width: 0; height: 0; }
+.scroll-quiet:hover { scrollbar-width: thin; }
+.scroll-quiet:hover::-webkit-scrollbar { width: 6px; height: 6px; }
+.sidebar-scroll::-webkit-scrollbar-thumb { background-color: rgb(255 255 255 / 0.18); }
 
 @layer components {
   .card { @apply rounded-xl border border-slate-200/80 bg-white shadow-[0_1px_2px_rgba(15,23,42,0.04)] dark:border-slate-800 dark:bg-slate-900; }
@@ -78,4 +143,32 @@ body {
   .kbd { @apply rounded border border-slate-300 bg-slate-50 px-1 font-mono text-[10px] text-slate-500 dark:border-slate-700 dark:bg-slate-800; }
   .table-head { @apply sticky top-0 z-10 bg-slate-50/95 text-left text-[11px] font-semibold uppercase tracking-wide text-slate-500 backdrop-blur dark:bg-slate-900/95 dark:text-slate-400; }
   .divide-soft > * + * { @apply border-t border-slate-100 dark:border-slate-800; }
+}
+
+/* ───── Anjali Pink: cute extras (only for that theme) ───── */
+[data-theme="anjali"] body {
+  background-image: radial-gradient(circle at 1px 1px, rgb(236 72 153 / 0.10) 1.2px, transparent 0);
+  background-size: 22px 22px;
+}
+.dark[data-theme="anjali"] body { background-image: radial-gradient(circle at 1px 1px, rgb(244 114 182 / 0.08) 1.2px, transparent 0); }
+[data-theme="anjali"] .card { border-radius: 1.1rem; box-shadow: 0 1px 2px rgb(219 39 119 / 0.05), 0 6px 18px -12px rgb(219 39 119 / 0.25); }
+[data-theme="anjali"] .input { border-radius: 0.8rem; }
+[data-theme="anjali"] ::selection { background: #ffc4de; color: #4d0827; }
+.sticker { pointer-events: none; user-select: none; filter: drop-shadow(0 2px 3px rgb(176 36 95 / 0.18)); }
+.sticker-float { animation: sticker-float 4.5s ease-in-out infinite; }
+.sticker-wiggle { animation: sticker-wiggle 5s ease-in-out infinite; transform-origin: 50% 80%; }
+@keyframes sticker-float { 0%, 100% { transform: translateY(0) rotate(var(--r, 0deg)); } 50% { transform: translateY(-5px) rotate(var(--r, 0deg)); } }
+@keyframes sticker-wiggle { 0%, 88%, 100% { transform: rotate(var(--r, 0deg)); } 92% { transform: rotate(calc(var(--r, 0deg) - 8deg)); } 96% { transform: rotate(calc(var(--r, 0deg) + 8deg)); } }
+@media (prefers-reduced-motion: reduce) { .sticker-float, .sticker-wiggle { animation: none; } }
+
+/* personal preferences (Settings → My preferences) */
+.no-stickers .sticker { display: none !important; }
+.no-motion *, .no-motion *::before, .no-motion *::after { animation-duration: 0.001ms !important; animation-iteration-count: 1 !important; transition-duration: 0.001ms !important; scroll-behavior: auto !important; }
+[data-density='compact'] .card-header { padding-top: 0.5rem; padding-bottom: 0.5rem; }
+[data-density='compact'] main > div { padding-top: 0.75rem; padding-bottom: 0.75rem; }
+[data-density='compact'] .space-y-5 > :not(:last-child), [data-density='compact'] .space-y-4 > :not(:last-child) { margin-bottom: 0.75rem; }
+[data-density='compact'] .input { height: 2rem; }
+@media print {
+  aside, header, .print\:hidden { display: none !important; }
+  main { overflow: visible !important; }
 }

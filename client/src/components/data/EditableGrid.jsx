@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import clsx from 'clsx';
 import { toast } from 'sonner';
-import { AlertCircle, Check, Lock, Plus, Save, Sparkles, Undo2 } from 'lucide-react';
+import { AlertCircle, ArrowDown, ArrowUp, Check, Copy, Lock, Plus, Save, Sparkles, Undo2, X } from 'lucide-react';
 import { Button } from '../ui/Button';
 import { SearchSelect } from '../ui/SearchSelect';
 import { errorDetails, errorMessage } from '../../services/api';
 import { num } from '../../utils/format';
+import { toNumber } from './DataTable';
 
 /**
  * Spreadsheet-style editor.
@@ -22,11 +23,33 @@ export function EditableGrid({ columns, rows, onSave, canEdit = true, newRowDefa
   const [errors, setErrors] = useState({}); // key → { field: message }
   const [saving, setSaving] = useState(false);
   const [savedFlash, setSavedFlash] = useState(false);
+  const [anchor, setAnchor] = useState(null); // start of a multi-cell selection (Shift / drag)
+  const [sort, setSort] = useState(null); // { key, desc } — display order only, like Excel
+  const dragging = useRef(false);
   const wrap = useRef(null);
   const tmp = useRef(0);
+  useEffect(() => { const up = () => { dragging.current = false; }; window.addEventListener('mouseup', up); return () => window.removeEventListener('mouseup', up); }, []);
 
   const editable = (col) => canEdit && !col.readOnly && col.type !== 'computed';
-  const allRows = useMemo(() => [...rows, ...newRows], [rows, newRows]);
+  const sortValue = (row, col) => {
+    if (col.type === 'lookup') return col.display ? col.display(row) : row[col.key];
+    if (col.type === 'select') return (col.options || []).find((o) => String(o.value) === String(row[col.key]))?.label ?? row[col.key];
+    return col.type === 'computed' ? (col.get ? col.get(row) : row[col.key]) : row[col.key];
+  };
+  const sortedRows = useMemo(() => {
+    if (!sort) return rows;
+    const col = columns.find((c) => c.key === sort.key);
+    if (!col) return rows;
+    return [...rows].sort((a, b) => {
+      const x = sortValue(a, col); const y = sortValue(b, col);
+      const xe = x === null || x === undefined || x === ''; const ye = y === null || y === undefined || y === '';
+      if (xe || ye) return xe && ye ? 0 : xe ? 1 : -1;
+      const nx = toNumber(x); const ny = toNumber(y);
+      const d = nx !== null && ny !== null ? nx - ny : String(x).localeCompare(String(y), 'en-IN', { numeric: true, sensitivity: 'base' });
+      return sort.desc ? -d : d;
+    });
+  }, [rows, sort, columns]); // eslint-disable-line react-hooks/exhaustive-deps
+  const allRows = useMemo(() => [...sortedRows, ...newRows], [sortedRows, newRows]);
   const keyOf = (row) => (row.id ? `id:${row.id}` : row.__tmp);
   const valueOf = useCallback((row, col) => {
     const e = edits[keyOf(row)];
@@ -108,7 +131,28 @@ export function EditableGrid({ columns, rows, onSave, canEdit = true, newRowDefa
     }
   };
 
-  const move = (dr, dc) => setActive((a) => ({ r: Math.max(0, Math.min(allRows.length - 1, a.r + dr)), c: Math.max(0, Math.min(columns.length - 1, a.c + dc)) }));
+  const move = (dr, dc, extend = false) => {
+    if (extend) setAnchor((an) => an || active); else setAnchor(null);
+    setActive((a) => ({ r: Math.max(0, Math.min(allRows.length - 1, a.r + dr)), c: Math.max(0, Math.min(columns.length - 1, a.c + dc)) }));
+  };
+
+  // ───── selection: Sum / Average / Count like the Excel status bar, Ctrl + C copies ─────
+  const rect = anchor ? { r1: Math.min(anchor.r, active.r), r2: Math.max(anchor.r, active.r), c1: Math.min(anchor.c, active.c), c2: Math.max(anchor.c, active.c) } : null;
+  const inSel = (r, c) => !!rect && r >= rect.r1 && r <= rect.r2 && c >= rect.c1 && c <= rect.c2;
+  const selCells = useMemo(() => {
+    if (!rect) return [];
+    const out = [];
+    for (let r = rect.r1; r <= rect.r2; r += 1) for (let c = rect.c1; c <= rect.c2; c += 1) if (allRows[r]) out.push({ r, c, v: valueOf(allRows[r], columns[c]) });
+    return out;
+  }, [rect?.r1, rect?.r2, rect?.c1, rect?.c2, allRows, valueOf, columns]); // eslint-disable-line react-hooks/exhaustive-deps
+  const selNums = selCells.map((x) => toNumber(x.v)).filter((n) => n !== null);
+  const selSum = selNums.reduce((a, n) => a + n, 0);
+  const copySel = () => {
+    const cells = rect ? selCells : [{ r: active.r, c: active.c, v: allRows[active.r] ? valueOf(allRows[active.r], columns[active.c]) : '' }];
+    const lines = [];
+    cells.forEach(({ r, c }) => { const i = r - (rect ? rect.r1 : active.r); lines[i] = lines[i] || []; const d = renderDisplay(allRows[r], columns[c]); lines[i].push(typeof d === 'object' ? (valueOf(allRows[r], columns[c]) ? 'TRUE' : 'FALSE') : String(d ?? '')); });
+    navigator.clipboard?.writeText(lines.map((l) => l.join('\t')).join('\n')).then(() => toast.success(`Copied ${cells.length} cell${cells.length > 1 ? 's' : ''}`)).catch(() => {});
+  };
 
   const startEdit = (r, c, initial) => {
     const col = columns[c];
@@ -136,10 +180,13 @@ export function EditableGrid({ columns, rows, onSave, canEdit = true, newRowDefa
       return;
     }
     const { r, c } = active;
-    if (e.key === 'ArrowDown') { e.preventDefault(); move(1, 0); }
-    else if (e.key === 'ArrowUp') { e.preventDefault(); move(-1, 0); }
-    else if (e.key === 'ArrowLeft') { e.preventDefault(); move(0, -1); }
-    else if (e.key === 'ArrowRight') { e.preventDefault(); move(0, 1); }
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'c') { e.preventDefault(); copySel(); return; }
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'a') { e.preventDefault(); setAnchor({ r: 0, c: 0 }); setActive({ r: allRows.length - 1, c: columns.length - 1 }); return; }
+    if (e.key === 'Escape') { setAnchor(null); return; }
+    if (e.key === 'ArrowDown') { e.preventDefault(); move(1, 0, e.shiftKey); }
+    else if (e.key === 'ArrowUp') { e.preventDefault(); move(-1, 0, e.shiftKey); }
+    else if (e.key === 'ArrowLeft') { e.preventDefault(); move(0, -1, e.shiftKey); }
+    else if (e.key === 'ArrowRight') { e.preventDefault(); move(0, 1, e.shiftKey); }
     else if (e.key === 'Tab') { e.preventDefault(); move(0, e.shiftKey ? -1 : 1); }
     else if (e.key === 'Enter' || e.key === 'F2') { e.preventDefault(); startEdit(r, c); }
     else if (e.key === ' ' && columns[c]?.type === 'bool') { e.preventDefault(); startEdit(r, c); }
@@ -212,9 +259,12 @@ export function EditableGrid({ columns, rows, onSave, canEdit = true, newRowDefa
             <tr>
               <th className="table-head w-10 border-b border-r border-slate-200 px-2 py-2 text-center dark:border-slate-800">#</th>
               {columns.map((c) => (
-                <th key={c.key} style={{ minWidth: c.width || 120 }} className={clsx('table-head border-b border-r border-slate-200 px-2 py-2 dark:border-slate-800', c.align === 'right' && 'text-right')}>
+                <th key={c.key} style={{ minWidth: c.width || 120 }} title="Click to sort (A→Z, Z→A, off)"
+                  onClick={() => setSort((s0) => (s0?.key !== c.key ? { key: c.key, desc: false } : !s0.desc ? { key: c.key, desc: true } : null))}
+                  className={clsx('table-head cursor-pointer select-none border-b border-r border-slate-200 px-2 py-2 hover:text-slate-800 dark:border-slate-800 dark:hover:text-slate-200', c.align === 'right' && 'text-right', sort?.key === c.key && 'text-brand-700 dark:text-brand-300')}>
                   <span className="inline-flex items-center gap-1">
                     {c.header}{c.required && <span className="text-rose-500">*</span>}
+                    {sort?.key === c.key && (sort.desc ? <ArrowDown className="size-3" /> : <ArrowUp className="size-3" />)}
                     {c.type === 'computed' && <Sparkles className="size-3 text-brand-500" title="Calculated by the system" />}
                     {c.readOnly && c.type !== 'computed' && <Lock className="size-3 text-slate-400" />}
                   </span>
@@ -239,12 +289,19 @@ export function EditableGrid({ columns, rows, onSave, canEdit = true, newRowDefa
                     const err = rowErr?.[col.key];
                     return (
                       <td key={col.key}
-                        onMouseDown={() => { if (!isEditing) { if (editing) commitEdit(); setActive({ r, c }); } }}
+                        onMouseDown={(e) => {
+                          if (isEditing) return;
+                          if (editing) commitEdit();
+                          if (e.shiftKey) { setAnchor((an) => an || active); } else { setAnchor({ r, c }); dragging.current = true; }
+                          setActive({ r, c });
+                        }}
+                        onMouseEnter={() => { if (dragging.current) setActive({ r, c }); }}
                         onDoubleClick={() => startEdit(r, c)}
                         title={err || undefined}
                         className={clsx('relative h-8 border-b border-r border-slate-100 px-2 dark:border-slate-800',
                           !editable(col) && 'bg-slate-50/70 text-slate-500 dark:bg-slate-900/40',
                           dirty && 'bg-amber-50 dark:bg-amber-950/30', err && 'bg-rose-50 dark:bg-rose-950/30',
+                          inSel(r, c) && !isActive && 'bg-brand-100/60 dark:bg-brand-900/30',
                           isActive && 'outline outline-2 -outline-offset-2 outline-brand-500',
                           (col.type === 'number' || col.align === 'right') && 'tabular text-right')}>
                         {isEditing ? (
@@ -276,6 +333,15 @@ export function EditableGrid({ columns, rows, onSave, canEdit = true, newRowDefa
           </tbody>
         </table>
       </div>
+      {selCells.length > 1 && (
+        <div className="flex flex-wrap items-center gap-x-5 gap-y-1 border-t border-brand-200 bg-brand-50/70 px-3 py-1.5 text-xs text-slate-600 dark:border-brand-900 dark:bg-brand-950/30 dark:text-slate-300">
+          {selNums.length > 0 && <span>Average: <b className="tabular text-slate-900 dark:text-white">{num(selSum / selNums.length, 3)}</b></span>}
+          <span>Count: <b className="tabular text-slate-900 dark:text-white">{selCells.filter((x) => x.v !== null && x.v !== undefined && x.v !== '').length}</b></span>
+          {selNums.length > 0 && <span>Sum: <b className="tabular text-base text-brand-800 dark:text-brand-200">{num(selSum, 3)}</b></span>}
+          {selNums.length > 1 && <><span>Min: <b className="tabular">{num(Math.min(...selNums), 3)}</b></span><span>Max: <b className="tabular">{num(Math.max(...selNums), 3)}</b></span></>}
+          <span className="ml-auto flex gap-1"><Button size="xs" variant="ghost" icon={Copy} onClick={copySel}>Copy</Button><Button size="xs" variant="ghost" icon={X} onClick={() => setAnchor(null)}>Clear</Button></span>
+        </div>
+      )}
       {Object.keys(errors).length > 0 && (
         <div className="border-t border-rose-100 bg-rose-50 px-3 py-2 text-xs text-rose-700 dark:border-rose-900 dark:bg-rose-950/40 dark:text-rose-300">
           {Object.keys(errors).length} row(s) have errors — hover the red cells for details. Nothing was saved.

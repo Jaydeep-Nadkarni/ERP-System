@@ -21,6 +21,7 @@ export default function Settings() {
                 <span className="block text-sm font-semibold text-slate-900 dark:text-slate-100">{t.name}</span>
                 <span className="block text-xs text-slate-500">{t.note}</span>
               </span>
+              {t.id === 'anjali' && <img src="/stickers/bow.svg" alt="" aria-hidden="true" className="sticker h-7 w-auto -rotate-12" />}
               {colorTheme === t.id && <Check className="size-4 text-brand-600 dark:text-brand-400" />}
             </button>
           ))}

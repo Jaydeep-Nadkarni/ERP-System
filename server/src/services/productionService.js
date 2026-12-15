@@ -34,6 +34,18 @@ async function createEntry(ctx, body, { tx: outerTx, importBatchId } = {}) {
     if (!itemId) throw badRequest('Select an item or a PO line');
     const item = await tx.item.findUnique({ where: { id: itemId } });
     if (!item || item.deletedAt) throw notFound('Item');
+    // Company sheet: QTY POURED (boxes) × BOX QUANTITY (item master) = NO. OF CASTING
+    if (body.qtyPoured !== undefined && body.qtyPoured !== null && body.qtyPoured !== '') {
+      const poured = Number(body.qtyPoured);
+      if (!(poured > 0)) throw badRequest('Quantity poured must be greater than 0');
+      body.boxes = Number.isInteger(poured) ? poured : null;
+      body.qty = D(poured).times(item.qtyPerBox || 1);
+    }
+    // PO line linked automatically: most urgent open line of the item that still needs production
+    if (!poLine && body.autoLinkPo !== false) {
+      const open = await po.openLinesForPicker({ itemId, forProduction: true });
+      if (open.length) poLine = await tx.customerPOLine.findUnique({ where: { id: open[0].id }, include: { po: true } });
+    }
     const qty = D(body.qty);
     if (qty.lte(0)) throw badRequest('Produced quantity must be greater than 0');
     const entryDate = body.entryDate || today();
@@ -93,13 +105,35 @@ async function reverseEntry(ctx, id, reason) {
   return e;
 }
 
+/** "Delete": reverses the entry and its quality inspections (stock & PO quantities restored); hidden from lists, kept in audit. */
+async function deleteEntry(ctx, id, reason) {
+  if (!reason || reason.trim().length < 3) throw badRequest('Reason is required');
+  const e = await prisma.$transaction(async (tx) => {
+    const before = await tx.productionEntry.findUnique({ where: { id: Number(id) }, include: { inspections: { where: { recordStatus: 'ACTIVE' } } } });
+    if (!before) throw notFound('Production entry');
+    if (before.recordStatus === 'REVERSED') throw conflict('Already deleted');
+    for (const qi of before.inspections) {
+      await tx.qualityInspection.update({ where: { id: qi.id }, data: { recordStatus: 'REVERSED' } });
+      if (D(qi.rejectedQty).gt(0) && isInHouse(qi.stage)) await po.postFg(tx, { itemId: qi.itemId, txnDate: today(), type: 'REVERSAL', qty: qi.rejectedQty, refType: 'QualityInspection', refId: qi.id, remarks: `Deleted with ${before.entryNo}: ${reason}`, userId: ctx.user.id });
+    }
+    const after = await tx.productionEntry.update({ where: { id: before.id }, data: { recordStatus: 'REVERSED', reversedAt: new Date(), reversalReason: `Deleted: ${reason}` } });
+    if (before.status === 'APPROVED') await po.postFg(tx, { itemId: before.itemId, txnDate: today(), type: 'REVERSAL', qty: D(before.qty).negated(), refType: 'ProductionEntry', refId: before.id, remarks: `Deleted: ${reason}`, userId: ctx.user.id });
+    await audit(tx, ctx, { action: 'DELETE', entity: 'productionEntry', entityId: before.id, module: 'production', before, reason });
+    return after;
+  });
+  publishChange('production', 'reversed', { id: e.id });
+  publishChange('quality', 'reversed', {});
+  return e;
+}
+
 async function listEntries(q) {
   const paging = parsePaging(q);
   const where = {};
   if (q.itemId) where.itemId = Number(q.itemId);
   if (q.heatId) where.heatId = Number(q.heatId);
   if (q.status) where.status = q.status;
-  if (q.recordStatus) where.recordStatus = q.recordStatus;
+  where.recordStatus = q.recordStatus || 'ACTIVE'; // deleted (reversed) entries only on request
+  if (q.recordStatus === 'ALL') delete where.recordStatus;
   if (q.mouldingType) where.mouldingType = q.mouldingType;
   if (q.poLineId) where.poLineId = Number(q.poLineId);
   if (q.customerId) where.item = { customerId: Number(q.customerId) };
@@ -232,6 +266,11 @@ async function planDetail(id) {
 
 // ───────────────────────────── quality (BR-70..BR-73) ─────────────────────────────
 
+/** Inspection stages. In-house stages reduce finished-goods stock; CUSTOMER_END / VENDOR are castings already dispatched. */
+const STAGES = ['PRODUCTION', 'FETTLING', 'MACHINING', 'FINAL', 'CUSTOMER_END', 'VENDOR'];
+const OUTSIDE_STAGES = ['CUSTOMER_END', 'VENDOR', 'IN_HOUSE_UNLINKED'];
+const isInHouse = (stage) => !OUTSIDE_STAGES.includes(stage);
+
 async function createInspection(ctx, body, { tx: outerTx } = {}) {
   const run = async (tx) => {
     let entry = null;
@@ -245,22 +284,37 @@ async function createInspection(ctx, body, { tx: outerTx } = {}) {
       heatId = entry.heatId;
     }
     if (!itemId) throw badRequest('Select a production entry or an item');
+    const stage = body.stage || 'FINAL';
+    if (!STAGES.includes(stage)) throw badRequest(`Stage must be one of ${STAGES.join(', ')}`);
+    if (!heatId && body.heatNo) heatId = await findOrCreateHeat(tx, { heatNo: body.heatNo, date: body.inspectionDate || today() });
+    // No production entry picked: link automatically to the production of this item + heat (in-house stages only)
+    if (!entry && heatId && isInHouse(stage)) {
+      const candidates = await tx.productionEntry.findMany({
+        where: { itemId, heatId, recordStatus: 'ACTIVE', status: 'APPROVED' },
+        include: { inspections: { where: { recordStatus: 'ACTIVE' } } }, orderBy: [{ entryDate: 'asc' }, { id: 'asc' }],
+      });
+      const remaining = (e) => D(e.qty).minus(e.inspections.filter((i) => ['FINAL', 'PRODUCTION'].includes(i.stage)).reduce((a, i) => a.plus(i.inspectedQty), D(0)));
+      entry = candidates.find((e) => remaining(e).gte(D(body.inspectedQty || 0))) || candidates.find((e) => remaining(e).gt(0)) || null;
+    }
     const item = await tx.item.findUnique({ where: { id: itemId } });
     const inspected = D(body.inspectedQty);
     if (inspected.lte(0)) throw badRequest('Inspected quantity must be greater than 0');
-    if (entry && (body.stage || 'FINAL') === 'FINAL') {
-      const already = entry.inspections.filter((i) => i.stage === 'FINAL').reduce((a, i) => a.plus(i.inspectedQty), D(0));
+    if (entry && ['FINAL', 'PRODUCTION'].includes(stage)) {
+      const already = entry.inspections.filter((i) => ['FINAL', 'PRODUCTION'].includes(i.stage)).reduce((a, i) => a.plus(i.inspectedQty), D(0));
       if (already.plus(inspected).gt(entry.qty)) throw conflict(`Inspected quantity exceeds produced quantity (${num(entry.qty)} produced, ${num(already)} already inspected)`);
     }
     const rejections = (body.rejections || []).filter((r) => r.defectId && D(r.qty).gt(0));
     const rejected = rejections.reduce((a, r) => a.plus(D(r.qty)), D(0));
     if (rejected.gt(inspected)) throw badRequest('Rejected quantity cannot exceed inspected quantity'); // BR-70
+    const missingRca = rejections.findIndex((r) => !String(r.rootCause || '').trim() || !String(r.correctiveAction || '').trim());
+    if (missingRca >= 0) throw badRequest(`Rejection ${missingRca + 1}: root cause and corrective action are required`);
     const unitWeight = entry ? entry.unitWeight : item.unitWeight;
+    // customer-end / vendor rejections are castings already dispatched — they do not reduce our finished-goods stock
     const date = body.inspectionDate || today();
     const qi = await tx.qualityInspection.create({
       data: {
         inspectionNo: await nextDocNo(tx, 'QCI', date), inspectionDate: date, productionEntryId: entry?.id || null, itemId, heatId,
-        stage: body.stage || 'FINAL', inspectedQty: inspected, acceptedQty: inspected.minus(rejected), rejectedQty: rejected, unitWeight,
+        stage, inspectedQty: inspected, acceptedQty: inspected.minus(rejected), rejectedQty: rejected, unitWeight,
         rejectedWeight: round(rejected.times(unitWeight), 3), materialQuality: body.materialQuality || null, inspectorName: body.inspectorName || ctx.user?.fullName || null,
         remarks: body.remarks || null, createdById: ctx.user?.id,
         rejections: {
@@ -272,7 +326,7 @@ async function createInspection(ctx, body, { tx: outerTx } = {}) {
       },
       include: { rejections: true },
     });
-    if (rejected.gt(0)) await po.postFg(tx, { itemId, txnDate: date, type: 'REJECTION', qty: rejected.negated(), refType: 'QualityInspection', refId: qi.id, userId: ctx.user?.id });
+    if (rejected.gt(0) && isInHouse(stage)) await po.postFg(tx, { itemId, txnDate: date, type: 'REJECTION', qty: rejected.negated(), refType: 'QualityInspection', refId: qi.id, userId: ctx.user?.id });
     await audit(tx, ctx, { action: 'CREATE', entity: 'qualityInspection', entityId: qi.id, module: 'quality', after: qi });
     return qi;
   };
@@ -292,7 +346,7 @@ async function reverseInspection(ctx, id, reason) {
     if (!before) throw notFound('Inspection');
     if (before.recordStatus === 'REVERSED') throw conflict('Already reversed');
     const after = await tx.qualityInspection.update({ where: { id: before.id }, data: { recordStatus: 'REVERSED' } });
-    if (D(before.rejectedQty).gt(0)) await po.postFg(tx, { itemId: before.itemId, txnDate: today(), type: 'REVERSAL', qty: before.rejectedQty, refType: 'QualityInspection', refId: before.id, remarks: `Reversal: ${reason}`, userId: ctx.user.id });
+    if (D(before.rejectedQty).gt(0) && isInHouse(before.stage)) await po.postFg(tx, { itemId: before.itemId, txnDate: today(), type: 'REVERSAL', qty: before.rejectedQty, refType: 'QualityInspection', refId: before.id, remarks: `Reversal: ${reason}`, userId: ctx.user.id });
     await audit(tx, ctx, { action: 'REVERSE', entity: 'qualityInspection', entityId: before.id, module: 'quality', before: { recordStatus: before.recordStatus }, after: { recordStatus: 'REVERSED' }, reason });
     return after;
   });
@@ -307,7 +361,8 @@ async function listInspections(q) {
   if (q.itemId) where.itemId = Number(q.itemId);
   if (q.heatId) where.heatId = Number(q.heatId);
   if (q.stage) where.stage = q.stage;
-  if (q.recordStatus) where.recordStatus = q.recordStatus;
+  where.recordStatus = q.recordStatus || 'ACTIVE'; // deleted (reversed) rows only on request
+  if (q.recordStatus === 'ALL') delete where.recordStatus;
   if (q.customerId) where.item = { customerId: Number(q.customerId) };
   if (q.defectId) where.rejections = { some: { defectId: Number(q.defectId) } };
   if (q.from || q.to) where.inspectionDate = { ...(q.from ? { gte: new Date(q.from) } : {}), ...(q.to ? { lte: new Date(q.to) } : {}) };
@@ -404,7 +459,52 @@ async function evaluateProductionAlerts() {
   }
 }
 
+// ───────────────────────────── fixed monthly targets ─────────────────────────────
+
+/** One target per month (all moulding types). Actual = good casting weight (reporting.fact_production). */
+async function targetYear(year) {
+  const y = Number(year) || dayjs.utc().year();
+  const from = new Date(Date.UTC(y, 0, 1)); const to = new Date(Date.UTC(y, 11, 31));
+  const [targets, actual] = await Promise.all([
+    prisma.productionTarget.findMany({ where: { periodType: 'MONTH', mouldingType: null, periodStart: { gte: from, lte: to } } }),
+    prisma.$queryRaw`SELECT EXTRACT(MONTH FROM date)::int AS m, SUM(weight) AS weight, SUM(qty) AS qty FROM reporting.fact_production WHERE date BETWEEN ${from} AND ${to} GROUP BY 1`,
+  ]);
+  const tm = new Map(targets.map((t) => [t.periodStart.getUTCMonth() + 1, t]));
+  const am = new Map(actual.map((a) => [a.m, a]));
+  const t = dayjs.utc(today());
+  const months = Array.from({ length: 12 }, (_, i) => {
+    const m = i + 1; const tg = tm.get(m); const a = am.get(m);
+    const start = dayjs.utc(Date.UTC(y, i, 1)); const days = start.daysInMonth();
+    const elapsed = t.isBefore(start) ? 0 : t.isAfter(start.endOf('month')) ? days : t.date();
+    const target = tg?.targetWeight !== null && tg?.targetWeight !== undefined ? num(tg.targetWeight, 0) : null;
+    const w = a ? num(a.weight, 1) : 0;
+    return {
+      month: start.format('YYYY-MM'), label: start.format('MMM YYYY'), id: tg?.id || null, target, targetQty: tg?.targetQty !== null && tg?.targetQty !== undefined ? num(tg.targetQty, 0) : null, remarks: tg?.remarks || '',
+      actual: w, qty: a ? num(a.qty, 0) : 0, achievementPct: target ? +((w / target) * 100).toFixed(1) : null,
+      expectedPct: +((elapsed / days) * 100).toFixed(1), state: elapsed === 0 ? 'FUTURE' : elapsed === days ? 'CLOSED' : 'RUNNING',
+    };
+  });
+  const withT = months.filter((m) => m.target);
+  return { year: y, months, totals: { target: withT.reduce((a, m) => a + m.target, 0), actual: +months.reduce((a, m) => a + m.actual, 0).toFixed(1) } };
+}
+
+async function setMonthTarget(ctx, month, body) {
+  if (!/^\d{4}-\d{2}$/.test(month)) throw badRequest('Month must be YYYY-MM');
+  const periodStart = new Date(`${month}-01T00:00:00.000Z`);
+  return prisma.$transaction(async (tx) => {
+    const before = await tx.productionTarget.findFirst({ where: { periodType: 'MONTH', mouldingType: null, periodStart } });
+    const data = { targetWeight: body.targetWeight === null || body.targetWeight === '' ? null : D(body.targetWeight), targetQty: body.targetQty === null || body.targetQty === '' || body.targetQty === undefined ? null : D(body.targetQty), remarks: body.remarks || null };
+    const after = before
+      ? await tx.productionTarget.update({ where: { id: before.id }, data })
+      : await tx.productionTarget.create({ data: { periodType: 'MONTH', periodStart, mouldingType: null, ...data } });
+    await audit(tx, ctx, { action: before ? 'UPDATE' : 'CREATE', entity: 'productionTarget', entityId: after.id, module: 'production', before, after });
+    return after;
+  });
+}
+
 module.exports = {
-  createEntry, decideEntry, reverseEntry, listEntries, itemContext, savePlan, planDetail,
+  targetYear, setMonthTarget,
+  STAGES,
+  createEntry, decideEntry, reverseEntry, deleteEntry, listEntries, itemContext, savePlan, planDetail,
   createInspection, reverseInspection, listInspections, evaluateQualityAlerts, evaluateMaterialQualityAlerts, evaluateProductionAlerts,
 };

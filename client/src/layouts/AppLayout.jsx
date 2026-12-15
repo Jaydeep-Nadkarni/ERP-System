@@ -14,10 +14,14 @@ import { EmptyState } from '../components/ui/Feedback';
 import { ago } from '../utils/format';
 import { ChangePasswordForm } from '../pages/auth/ChangePassword';
 import { ChatPanel } from '../components/ai/ChatPanel';
+import { usePrefs, useAskAiVisible } from '../context/PrefsContext';
+import { Sticker, useStickers } from '../components/ui/Stickers';
 
 function Brand({ collapsed }) {
+  const cute = useStickers();
   return (
-    <Link to="/" className={clsx('flex h-16 items-center', collapsed ? 'justify-center px-2' : 'px-4')} title="Mangesh Alloys ERP">
+    <Link to="/" className={clsx('relative flex h-16 items-center', collapsed ? 'justify-center px-2' : 'px-4')} title="Mangesh Alloys ERP">
+      {cute && <Sticker name="bow" size={collapsed ? 22 : 30} rotate={-18} className={clsx('absolute z-10', collapsed ? 'left-1 top-2' : 'left-2 top-1.5')} />}
       {collapsed
         ? <img src="/logo-mark-light.png" alt="Mangesh Alloys" className="h-9 w-auto" />
         : <img src="/logo-light.png" alt="Mangesh Alloys" className="h-11 w-auto" />}
@@ -25,12 +29,27 @@ function Brand({ collapsed }) {
   );
 }
 
+function SidebarStickers({ collapsed }) {
+  if (!useStickers()) return null;
+  if (collapsed) return <div className="flex justify-center py-2"><Sticker name="heart" size={26} motion="float" /></div>;
+  return (
+    <div className="relative mx-3 mb-2 h-24 overflow-hidden rounded-2xl bg-white/10 ring-1 ring-white/10" aria-hidden="true">
+      <Sticker name="cloud" size={58} rotate={-4} motion="float" className="absolute left-2 top-2" />
+      <Sticker name="sparkle" size={20} rotate={10} motion="float" className="absolute left-24 top-3" style={{ animationDelay: '0.8s' }} />
+      <Sticker name="heart" size={22} rotate={-14} motion="float" className="absolute bottom-3 left-20" style={{ animationDelay: '1.6s' }} />
+      <Sticker name="bunny" size={66} rotate={6} motion="wiggle" className="absolute -bottom-2 right-2" />
+    </div>
+  );
+}
+
 function Sidebar({ collapsed, onNavigate }) {
   const { can } = useAuth();
+  const { meta } = usePrefs();
+  const aiOff = meta.ai?.enabled === false;
   return (
     <nav className="flex-1 overflow-y-auto px-2 pb-4">
       {NAV.map((sec) => {
-        const items = sec.items.filter((i) => !i.perms.length || can(...i.perms));
+        const items = sec.items.filter((i) => (!i.perms.length || can(...i.perms)) && !(aiOff && i.to === '/ai'));
         if (!items.length) return null;
         return (
           <div key={sec.section} className="mt-4">
@@ -101,6 +120,7 @@ export function AppLayout() {
       <aside className={clsx('hidden shrink-0 flex-col bg-[var(--sidebar)] transition-[width] duration-200 lg:flex dark:bg-[var(--sidebar-dark)]', collapsed ? 'w-16' : 'w-60')}>
         <Brand collapsed={collapsed} />
         <Sidebar collapsed={collapsed} />
+        <SidebarStickers collapsed={collapsed} />
         <button type="button" onClick={toggleCollapsed} className="flex h-10 items-center justify-center gap-2 border-t border-white/5 text-xs text-brand-200/60 hover:text-white">
           {collapsed ? <ChevronsRight className="size-4" /> : <><ChevronsLeft className="size-4" />Collapse</>}
         </button>
@@ -177,7 +197,8 @@ function AiLauncher() {
   const [open, setOpen] = useState(false);
   const { pathname } = useLocation();
   const navigate = useNavigate();
-  if (pathname.startsWith('/ai')) return null;
+  const visible = useAskAiVisible();
+  if (pathname.startsWith('/ai') || !visible) return null;
   return (
     <>
       {!open && (

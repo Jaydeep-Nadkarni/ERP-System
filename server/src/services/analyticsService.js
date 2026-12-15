@@ -23,11 +23,11 @@ const autoGranularity = (r) => (r.days > 120 ? 'month' : r.days > 45 ? 'week' : 
 
 // ───────────────────────────── shared aggregates ─────────────────────────────
 
-async function productionTotals(from, to) {
+async function productionTotals(from, to, extra = Prisma.empty) {
   const [r] = await prisma.$queryRaw`
     SELECT COALESCE(SUM(qty),0) AS qty, COALESCE(SUM(weight),0) AS weight, COALESCE(SUM(good_qty),0) AS good_qty,
            COALESCE(SUM(good_weight),0) AS good_weight, COUNT(DISTINCT heat_no)::int AS heats, COUNT(*)::int AS entries
-    FROM reporting.fact_production WHERE date BETWEEN ${from} AND ${to}`;
+    FROM reporting.fact_production WHERE date BETWEEN ${from} AND ${to} ${extra}`;
   return { qty: n(r.qty), weight: n(r.weight), goodQty: n(r.good_qty), goodWeight: n(r.good_weight), heats: r.heats, entries: r.entries };
 }
 
@@ -65,28 +65,42 @@ async function consumptionTotals(from, to) {
   return { kg: byUom.KG || 0, byUom };
 }
 
-/** Sum of targets overlapping a range: DAY targets inside it + MONTH targets prorated by days. */
-async function targetFor(from, to, mouldingType = null) {
-  const targets = await prisma.productionTarget.findMany({
-    where: { mouldingType, periodStart: { lte: to, gte: dayjs.utc(from).startOf('month').toDate() } },
-  });
-  if (!targets.length) return null;
-  let total = D(0);
-  for (const t of targets) {
-    if (!t.targetWeight) continue;
-    if (t.periodType === 'DAY') {
-      if (t.periodStart >= from && t.periodStart <= to) total = total.plus(t.targetWeight);
-    } else {
-      const mStart = dayjs.utc(t.periodStart);
-      const mEnd = mStart.endOf('month').startOf('day');
-      const s = dayjs.utc(from).isAfter(mStart) ? dayjs.utc(from) : mStart;
-      const e = dayjs.utc(to).isBefore(mEnd) ? dayjs.utc(to) : mEnd;
-      const overlap = e.diff(s, 'day') + 1;
-      if (overlap > 0) total = total.plus(D(t.targetWeight).times(overlap).div(mStart.daysInMonth()));
-    }
-  }
-  return num(total, 0);
+/**
+ * Fixed monthly target (Production → Targets, one row per month).
+ * Achievement is always "month completion": production from the 1st of the month(s) up to the range end,
+ * against the FULL monthly target of every month the range touches — so Today, This week and This month
+ * all show the same month-to-date completion, and a multi-month range sums whole months.
+ */
+async function targetProgress(from, to) {
+  const mStart = dayjs.utc(from).startOf('month');
+  const mEnd = dayjs.utc(to).startOf('month');
+  const targets = await prisma.productionTarget.findMany({ where: { periodType: 'MONTH', mouldingType: null, periodStart: { gte: mStart.toDate(), lte: mEnd.toDate() } } });
+  const months = mEnd.diff(mStart, 'month') + 1;
+  const tset = targets.filter((t) => t.targetWeight !== null);
+  const target = tset.length ? tset.reduce((a, t) => a + Number(t.targetWeight), 0) : null;
+  const t = today();
+  const end = dayjs.utc(to).isAfter(dayjs.utc(t)) ? dayjs.utc(t) : dayjs.utc(to);
+  // only months that have a target count towards completion (a year with one target month is not 500 % done)
+  const byMonth = await prisma.$queryRaw`SELECT to_char(date, 'YYYY-MM') AS m, SUM(weight) AS weight FROM reporting.fact_production
+    WHERE date BETWEEN ${mStart.toDate()} AND ${end.toDate()} GROUP BY 1`;
+  const targetMonths = new Set(tset.map((x) => dayjs.utc(x.periodStart).format('YYYY-MM')));
+  const prod = { weight: +byMonth.filter((r) => targetMonths.has(r.m)).reduce((acc, r) => acc + n(r.weight), 0).toFixed(2) };
+  const allWeight = +byMonth.reduce((acc, r) => acc + n(r.weight), 0).toFixed(2);
+  const lastMonthEnd = mEnd.endOf('month').startOf('day');
+  const totalDays = lastMonthEnd.diff(mStart, 'day') + 1;
+  const elapsed = Math.min(totalDays, Math.max(0, end.diff(mStart, 'day') + 1));
+  return {
+    target: target !== null ? Math.round(target) : null,
+    actual: prod.weight, actualAll: allWeight,
+    achievementPct: target ? +((prod.weight / target) * 100).toFixed(1) : null,
+    expectedPct: +((elapsed / totalDays) * 100).toFixed(1), // where the month should be by today
+    months, missingMonths: months - tset.length,
+    from: mStart.format('YYYY-MM-DD'), to: end.format('YYYY-MM-DD'),
+    label: months === 1 ? mStart.format('MMM YYYY') : `${mStart.format('MMM YYYY')} – ${mEnd.format('MMM YYYY')}`,
+  };
 }
+/** Back-compat: the full monthly target for the months a range touches. */
+async function targetFor(from, to) { return (await targetProgress(from, to)).target; }
 
 async function series(sqlFrom, dateCol, valueExprs, from, to, granularity, extraWhere = Prisma.sql``) {
   const b = bucketExpr(granularity, dateCol);
@@ -127,7 +141,7 @@ async function management(q) {
     dispatchTotals(r.from, r.to), dispatchTotals(r.prevFrom, r.prevTo),
     purchaseTotals(r.from, r.to), purchaseTotals(r.prevFrom, r.prevTo),
     consumptionTotals(r.from, r.to), consumptionTotals(r.prevFrom, r.prevTo),
-    targetFor(r.from, r.to), targetFor(r.prevFrom, r.prevTo),
+    targetProgress(r.from, r.to), targetProgress(r.prevFrom, r.prevTo),
   ]);
   const stock = await inventory.stockList();
   const lines = await po.listLines({ open: 'true' });
@@ -162,9 +176,9 @@ async function management(q) {
     kpis: {
       productionWeight: cmp(prod.weight, prodPrev.weight),
       productionQty: cmp(prod.qty, prodPrev.qty),
-      targetWeight: target,
-      targetAchievementPct: target ? +((prod.weight / target) * 100).toFixed(1) : null,
-      targetAchievementPrevPct: targetPrev ? +((prodPrev.weight / targetPrev) * 100).toFixed(1) : null,
+      targetWeight: target.target, targetProgress: target,
+      targetAchievementPct: target.achievementPct,
+      targetAchievementPrevPct: targetPrev.achievementPct,
       dispatchWeight: cmp(disp.weight, dispPrev.weight),
       dispatchQty: cmp(disp.qty, dispPrev.qty),
       dispatchBatches: cmp(disp.batches, dispPrev.batches),
@@ -186,7 +200,7 @@ async function management(q) {
       employeesByStatus: employees.map((e) => ({ status: e.status, count: e._count })),
     },
     departments: [
-      { key: 'production', name: 'Production', metric: `${prod.weight.toLocaleString('en-IN')} kg`, detail: `${prod.qty} castings · ${prod.heats} heats`, status: target ? (prod.weight / target >= 0.95 ? 'good' : prod.weight / target >= 0.8 ? 'warn' : 'bad') : 'neutral' },
+      { key: 'production', name: 'Production', metric: `${prod.weight.toLocaleString('en-IN')} kg`, detail: `${prod.qty} castings · ${prod.heats} heats`, status: target.target ? (target.achievementPct >= target.expectedPct * 0.95 ? 'good' : target.achievementPct >= target.expectedPct * 0.8 ? 'warn' : 'bad') : 'neutral' },
       { key: 'quality', name: 'Quality', metric: qual.rejectionPct === null ? '—' : `${qual.rejectionPct}% rejection`, detail: `${qual.inspections} inspections · ${qual.rejectedWeight} kg rejected`, status: qual.rejectionPct === null ? 'neutral' : qual.rejectionPct <= 3 ? 'good' : qual.rejectionPct <= 6 ? 'warn' : 'bad' },
       { key: 'dispatch', name: 'Dispatch', metric: `${disp.weight.toLocaleString('en-IN')} kg`, detail: `${disp.batches} batches · on-time ${disp.onTimePct ?? '—'}%`, status: disp.onTimePct === null ? 'neutral' : disp.onTimePct >= 90 ? 'good' : disp.onTimePct >= 75 ? 'warn' : 'bad' },
       { key: 'purchase', name: 'Purchase', metric: `₹${pur.total.toLocaleString('en-IN')}`, detail: `${pur.inwards} receipts${pur.unpriced ? ` · ${pur.unpriced} unpriced` : ''}`, status: 'neutral' },
@@ -204,27 +218,40 @@ async function management(q) {
 
 // ───────────────────────────── production ─────────────────────────────
 
+/** Power BI-style cross filter: every visual is filtered by the other selections, never by its own dimension. */
+function crossFilter(q, dims) {
+  const sel = Object.fromEntries(Object.entries(dims).filter(([k]) => q[k] !== undefined && q[k] !== null && q[k] !== ''));
+  const make = (exclude) => {
+    const parts = Object.entries(sel).filter(([k]) => k !== exclude).map(([k, col]) => (col.text ? Prisma.sql`AND ${Prisma.raw(col.sql)} = ${String(q[k])}` : Prisma.sql`AND ${Prisma.raw(col.sql)} = ${Number(q[k])}`));
+    return parts.length ? Prisma.join(parts, ' ') : Prisma.empty;
+  };
+  return { all: make(null), except: make, active: Object.keys(sel) };
+}
+
 async function production(q) {
   const r = resolveRange(q.preset, q.from, q.to);
   const g = q.granularity || autoGranularity(r);
-  const [tot, prev, target] = await Promise.all([productionTotals(r.from, r.to), productionTotals(r.prevFrom, r.prevTo), targetFor(r.from, r.to)]);
+  const cf = crossFilter(q, { itemId: { sql: 'item_id' }, customerId: { sql: 'customer_id' }, hmMm: { sql: 'hm_mm::text', text: true } });
+  const f = cf.all;
+  const [tot, prev, tp] = await Promise.all([productionTotals(r.from, r.to, f), productionTotals(r.prevFrom, r.prevTo, f), targetProgress(r.from, r.to)]);
+  const target = tp.target;
   const trend = fillSeries(await series(Prisma.raw('reporting.fact_production'), 'date',
     Prisma.sql`SUM(weight) AS weight, SUM(good_weight) AS good_weight, SUM(qty) AS qty, SUM(CASE WHEN hm_mm = 'HM' THEN weight ELSE 0 END) AS hm, SUM(CASE WHEN hm_mm = 'MM' THEN weight ELSE 0 END) AS mm`,
-    r.from, r.to, g), r.from, r.to, g, ['weight', 'good_weight', 'qty', 'hm', 'mm']);
+    r.from, r.to, g, f), r.from, r.to, g, ['weight', 'good_weight', 'qty', 'hm', 'mm']);
   const byItem = await prisma.$queryRaw`
     SELECT item_id, item, SUM(qty) AS qty, SUM(weight) AS weight, SUM(rejected_qty) AS rejected FROM reporting.fact_production
-    WHERE date BETWEEN ${r.from} AND ${r.to} GROUP BY item_id, item ORDER BY SUM(weight) DESC LIMIT 15`;
+    WHERE date BETWEEN ${r.from} AND ${r.to} ${cf.except('itemId')} GROUP BY item_id, item ORDER BY SUM(weight) DESC LIMIT 15`;
   const byCustomer = await prisma.$queryRaw`
     SELECT c.id, c.name, SUM(f.qty) AS qty, SUM(f.weight) AS weight FROM reporting.fact_production f LEFT JOIN customers c ON c.id = f.customer_id
-    WHERE f.date BETWEEN ${r.from} AND ${r.to} GROUP BY c.id, c.name ORDER BY SUM(f.weight) DESC LIMIT 15`;
+    WHERE f.date BETWEEN ${r.from} AND ${r.to} ${cf.except('customerId')} GROUP BY c.id, c.name ORDER BY SUM(f.weight) DESC LIMIT 15`;
   const byHmMm = await prisma.$queryRaw`
-    SELECT hm_mm, SUM(qty) AS qty, SUM(weight) AS weight FROM reporting.fact_production WHERE date BETWEEN ${r.from} AND ${r.to} GROUP BY hm_mm`;
+    SELECT hm_mm, SUM(qty) AS qty, SUM(weight) AS weight FROM reporting.fact_production WHERE date BETWEEN ${r.from} AND ${r.to} ${cf.except('hmMm')} GROUP BY hm_mm`;
   const byHeat = await prisma.$queryRaw`
     SELECT heat_no, MIN(date) AS date, SUM(qty) AS qty, SUM(weight) AS weight, SUM(good_weight) AS good_weight, COUNT(DISTINCT item_id)::int AS items
-    FROM reporting.fact_production WHERE date BETWEEN ${r.from} AND ${r.to} AND heat_no IS NOT NULL GROUP BY heat_no ORDER BY MIN(date) DESC LIMIT 30`;
+    FROM reporting.fact_production WHERE date BETWEEN ${r.from} AND ${r.to} AND heat_no IS NOT NULL ${f} GROUP BY heat_no ORDER BY MIN(date) DESC LIMIT 30`;
   const monthly = await prisma.$queryRaw`
     SELECT date_trunc('month', date)::date AS month, SUM(weight) AS weight FROM reporting.fact_production
-    WHERE date >= ${dayjs.utc(r.to).subtract(11, 'month').startOf('month').toDate()} AND date <= ${r.to} GROUP BY 1 ORDER BY 1`;
+    WHERE date >= ${dayjs.utc(r.to).subtract(11, 'month').startOf('month').toDate()} AND date <= ${r.to} ${f} GROUP BY 1 ORDER BY 1`;
   const targets = await prisma.productionTarget.findMany({ where: { periodType: 'MONTH', mouldingType: null, periodStart: { gte: dayjs.utc(r.to).subtract(11, 'month').startOf('month').toDate() } } });
   const tmap = new Map(targets.map((t) => [ymd(t.periodStart), t.targetWeight ? num(t.targetWeight, 0) : null]));
   const pendingLines = await po.listLines({ open: 'true' });
@@ -238,7 +265,7 @@ async function production(q) {
     range: r, granularity: g,
     kpis: {
       weight: cmp(tot.weight, prev.weight), qty: cmp(tot.qty, prev.qty), goodWeight: cmp(tot.goodWeight, prev.goodWeight), heats: cmp(tot.heats, prev.heats),
-      target, achievementPct: target ? +((tot.weight / target) * 100).toFixed(1) : null,
+      target, achievementPct: tp.achievementPct, targetProgress: tp,
       efficiencyPct: tot.weight ? +((tot.goodWeight / tot.weight) * 100).toFixed(1) : null,
       capacityKg: capacity, utilisationPct: capacity ? +((tot.weight / capacity) * 100).toFixed(1) : null,
       plannedWeight: plannedWeight !== null ? Math.round(plannedWeight) : null,
@@ -254,13 +281,112 @@ async function production(q) {
     pendingByHm,
     pendingLines: pendingLines.filter((l) => l.pendingProductionQty > 0).sort((a, b) => String(a.committedDate).localeCompare(String(b.committedDate))).slice(0, 50),
     missing: [
-      ...(target === null ? ['No production target is set for this period (Production → Targets).'] : []),
+      ...(target === null ? [`No monthly production target is set for ${tp.label} (Production → Targets).`] : []),
+      ...(target !== null && tp.missingMonths > 0 ? [`${tp.missingMonths} of ${tp.months} months in ${tp.label} have no target; only months with a target count towards completion.`] : []),
       ...(capacity === null ? ['Capacity utilisation needs machine capacity (Master Data → Machines).'] : []),
     ],
   };
 }
 
 // ───────────────────────────── quality ─────────────────────────────
+
+/**
+ * Quality explorer — Power BI-style cross-filtering over rejection records.
+ * Selections: defectId, itemId, customerId, heatNo, stage, rootCause. Every visual is filtered by all the
+ * other selections (not its own), so the selected bar stays visible and highlighted among its peers.
+ */
+async function qualityExplore(q) {
+  const r = resolveRange(q.preset, q.from, q.to);
+  const cf = crossFilter(q, {
+    defectId: { sql: 'defect_id' }, itemId: { sql: 'item_id' }, customerId: { sql: 'customer_id' },
+    heatNo: { sql: 'heat_no', text: true }, stage: { sql: 'stage', text: true }, rootCause: { sql: "COALESCE(NULLIF(TRIM(root_cause), ''), 'Not recorded')", text: true },
+  });
+  const base = Prisma.sql`FROM reporting.fact_rejection WHERE date BETWEEN ${r.from} AND ${r.to}`;
+  const [items, defects, causes, customers, heats, stages, total] = await Promise.all([
+    prisma.$queryRaw`SELECT item_id AS id, item AS label, SUM(qty) qty, SUM(weight) weight, COUNT(DISTINCT defect_id)::int defects ${base} ${cf.except('itemId')} GROUP BY item_id, item ORDER BY SUM(qty) DESC LIMIT 20`,
+    prisma.$queryRaw`SELECT defect_id AS id, defect AS label, SUM(qty) qty, SUM(weight) weight, COUNT(DISTINCT item_id)::int items ${base} ${cf.except('defectId')} GROUP BY defect_id, defect ORDER BY SUM(qty) DESC LIMIT 20`,
+    prisma.$queryRaw`SELECT COALESCE(NULLIF(TRIM(root_cause), ''), 'Not recorded') AS id, COALESCE(NULLIF(TRIM(root_cause), ''), 'Not recorded') AS label, SUM(qty) qty ${base} ${cf.except('rootCause')} GROUP BY 1 ORDER BY SUM(qty) DESC LIMIT 15`,
+    prisma.$queryRaw`SELECT f.customer_id AS id, COALESCE(c.name, 'Unassigned') AS label, SUM(f.qty) qty FROM reporting.fact_rejection f LEFT JOIN customers c ON c.id = f.customer_id WHERE f.date BETWEEN ${r.from} AND ${r.to} ${cf.except('customerId')} GROUP BY f.customer_id, c.name ORDER BY SUM(f.qty) DESC LIMIT 15`,
+    prisma.$queryRaw`SELECT heat_no AS id, heat_no AS label, SUM(qty) qty ${base} AND heat_no IS NOT NULL ${cf.except('heatNo')} GROUP BY heat_no ORDER BY SUM(qty) DESC LIMIT 15`,
+    prisma.$queryRaw`SELECT stage AS id, stage AS label, SUM(qty) qty ${base} ${cf.except('stage')} GROUP BY stage ORDER BY SUM(qty) DESC`,
+    prisma.$queryRaw`SELECT COALESCE(SUM(qty),0) qty, COALESCE(SUM(weight),0) weight, COUNT(*)::int records, COUNT(DISTINCT item_id)::int items, COUNT(DISTINCT defect_id)::int defects ${base} ${cf.all}`,
+  ]);
+  const records = await prisma.$queryRaw`
+    SELECT f.date, f.inspection_id, f.inspection_no, f.item_id, f.item, c.name AS customer, f.heat_no, f.stage, f.defect_id, f.defect, f.qty, f.weight, f.unit_weight,
+           f.reason, f.root_cause, f.corrective_action
+    FROM reporting.fact_rejection f LEFT JOIN customers c ON c.id = f.customer_id
+    WHERE f.date BETWEEN ${r.from} AND ${r.to} ${cf.all} ORDER BY f.date DESC, f.qty DESC LIMIT 300`;
+  const L = (rows, extra = () => ({})) => rows.map((x) => ({ id: x.id, label: x.label, qty: n(x.qty), ...(x.weight !== undefined ? { weight: n(x.weight, 1) } : {}), ...extra(x) }));
+  const t = total[0];
+  return {
+    range: r, selection: Object.fromEntries(cf.active.map((k) => [k, q[k]])),
+    totals: { qty: n(t.qty), weight: n(t.weight, 1), records: t.records, items: t.items, defects: t.defects },
+    items: L(items, (x) => ({ defects: x.defects })), defects: L(defects, (x) => ({ items: x.items })), rootCauses: L(causes),
+    customers: L(customers), heats: L(heats), stages: L(stages),
+    records: records.map((x) => ({
+      date: x.date, inspectionId: x.inspection_id, inspectionNo: x.inspection_no, itemId: x.item_id, item: x.item, customer: x.customer, heatNo: x.heat_no, stage: x.stage,
+      defectId: x.defect_id, defect: x.defect, qty: n(x.qty), weight: n(x.weight, 2), unitWeight: n(x.unit_weight, 3), reason: x.reason, rootCause: x.root_cause, correctiveAction: x.corrective_action,
+    })),
+  };
+}
+
+// ───────────────────────────── finance: revenue vs expenditure ─────────────────────────────
+/**
+ * Revenue = value of castings dispatched (bill value, else qty × PO price).
+ * Expenditure = raw-material purchases (taxable value, GST excluded — it is recovered) + labour cost (staff + workers + contract).
+ * Margin = revenue − expenditure. Labour is an estimate where the muster is not entered.
+ */
+async function financeTotals(from, to) {
+  const [rev] = await prisma.$queryRaw`
+    SELECT COALESCE(SUM(COALESCE(f.sale_value, f.qty * l.po_price)), 0) AS revenue, COUNT(DISTINCT f.dispatch_id)::int AS bills, COALESCE(SUM(f.weight), 0) AS weight
+    FROM reporting.fact_dispatch f LEFT JOIN customer_po_lines l ON l.id = f.po_line_id WHERE f.date BETWEEN ${from} AND ${to}`;
+  const [mat] = await prisma.$queryRaw`
+    SELECT COALESCE(SUM(COALESCE(taxable_amount, qty * unit_rate, total_amount)), 0) AS material, COALESCE(SUM(gst_amount), 0) AS gst, COALESCE(SUM(freight), 0) + COALESCE(SUM(other_charges), 0) AS freight
+    FROM reporting.fact_inward WHERE status = 'ACTIVE' AND date BETWEEN ${from} AND ${to}`;
+  const labour = await require('./hrService').labourCostRange(from, to);
+  const revenue = n(rev.revenue, 2); const material = n(mat.material, 2) + n(mat.freight, 2);
+  const expenditure = +(material + labour.total).toFixed(2);
+  return {
+    revenue, bills: rev.bills, dispatchKg: n(rev.weight, 1), material, gstPaid: n(mat.gst, 2), labour: labour.total, labourEstimate: labour.estimate, expenditure,
+    margin: +(revenue - expenditure).toFixed(2), marginPct: revenue ? +(((revenue - expenditure) / revenue) * 100).toFixed(1) : null,
+    revenuePerKg: n(rev.weight) ? +(revenue / n(rev.weight)).toFixed(2) : null,
+  };
+}
+
+async function finance(q) {
+  const r = resolveRange(q.preset, q.from, q.to);
+  const [cur, prev] = await Promise.all([financeTotals(r.from, r.to), financeTotals(r.prevFrom, r.prevTo)]);
+  const start = dayjs.utc(r.to).subtract(11, 'month').startOf('month');
+  const months = [];
+  for (let m = start; !m.isAfter(dayjs.utc(r.to)); m = m.add(1, 'month')) months.push(m);
+  const trend = [];
+  for (const m of months) {
+    const e = m.endOf('month').startOf('day');
+    const t = await financeTotals(m.toDate(), (e.isAfter(dayjs.utc(r.to)) ? dayjs.utc(r.to) : e).toDate());
+    trend.push({ date: m.format('YYYY-MM-DD'), revenue: t.revenue, material: t.material, labour: t.labour, expenditure: t.expenditure, margin: t.margin });
+  }
+  const byCustomer = await prisma.$queryRaw`
+    SELECT f.customer_id AS id, f.customer AS label, SUM(COALESCE(f.sale_value, f.qty * l.po_price)) AS value
+    FROM reporting.fact_dispatch f LEFT JOIN customer_po_lines l ON l.id = f.po_line_id WHERE f.date BETWEEN ${r.from} AND ${r.to}
+    GROUP BY f.customer_id, f.customer ORDER BY 3 DESC NULLS LAST LIMIT 10`;
+  const byMaterial = await prisma.$queryRaw`
+    SELECT material_id AS id, material AS label, SUM(COALESCE(taxable_amount, qty * unit_rate, total_amount)) AS value
+    FROM reporting.fact_inward WHERE status = 'ACTIVE' AND date BETWEEN ${r.from} AND ${r.to} GROUP BY material_id, material ORDER BY 3 DESC NULLS LAST LIMIT 10`;
+  const ch = (a, b) => (b ? +(((a - b) / Math.abs(b)) * 100).toFixed(1) : null);
+  return {
+    range: r, current: cur, previous: prev,
+    change: { revenue: ch(cur.revenue, prev.revenue), expenditure: ch(cur.expenditure, prev.expenditure), margin: ch(cur.margin, prev.margin), material: ch(cur.material, prev.material), labour: ch(cur.labour, prev.labour) },
+    trend,
+    byCustomer: byCustomer.map((x) => ({ id: x.id, label: x.label, value: n(x.value, 0) })),
+    byMaterial: byMaterial.map((x) => ({ id: x.id, label: x.label, value: n(x.value, 0) })),
+    split: [{ name: 'Raw material', value: cur.material }, { name: 'Labour', value: cur.labour }],
+    notes: [
+      'Revenue = dispatched value (bill value; GST excluded). Expenditure = raw-material purchases (taxable value + freight) + labour cost.',
+      ...(cur.labourEstimate ? ['Labour cost includes estimates — enter HR → Monthly muster for exact figures.'] : []),
+      'Power, consumables bought outside the store, and overheads are not in the ERP yet, so margin is before those costs.',
+    ],
+  };
+}
 
 async function quality(q) {
   const r = resolveRange(q.preset, q.from, q.to);
@@ -514,7 +640,8 @@ async function sqpdcm(q) {
   const anySafety = await prisma.safetyIncident.count();
   const incidents = await prisma.safetyIncident.groupBy({ by: ['type'], where: { incidentDate: { gte: r.from, lte: r.to } }, _count: true });
   const nearMissToday = await prisma.safetyIncident.count({ where: { type: 'NEAR_MISS', incidentDate: t } });
-  const [qual, prod, target] = await Promise.all([qualityTotals(r.from, r.to), productionTotals(r.from, r.to), targetFor(r.from, r.to)]);
+  const [qual, prod, tp] = await Promise.all([qualityTotals(r.from, r.to), productionTotals(r.from, r.to), targetProgress(r.from, r.to)]);
+  const target = tp.target;
   const topDefect = await prisma.$queryRaw`SELECT defect, SUM(qty) AS qty FROM reporting.fact_rejection WHERE date BETWEEN ${r.from} AND ${r.to} GROUP BY defect ORDER BY SUM(qty) DESC LIMIT 1`;
   const topItems = await prisma.$queryRaw`
     SELECT f.item_id, f.item, SUM(f.rejected_qty) AS rej_qty, SUM(f.rejected_weight) AS rej_wt,
@@ -546,7 +673,7 @@ async function sqpdcm(q) {
       rejectionPct: qual.rejectionPct, topDefect: topDefect[0]?.defect || null, rejectedWeight: qual.rejectedWeight, rejectedQty: qual.rejected,
       topRejectedItems: topItems.map((x, i) => ({ rank: i + 1, item: x.item, rejQty: n(x.rej_qty), rejWeight: n(x.rej_wt, 1), topDefect: x.top_defect, rootCause: x.root_cause, shareOfProducedWeightPct: prod.weight ? +((n(x.rej_wt) / prod.weight) * 100).toFixed(2) : null })),
     },
-    productivity: { totalCastings: prod.qty, heats: prod.heats, weightProduced: prod.weight, targetWeight: target, achievementPct: target ? +((prod.weight / target) * 100).toFixed(1) : null },
+    productivity: { totalCastings: prod.qty, heats: prod.heats, weightProduced: tp.actual, periodWeight: prod.weight, targetWeight: target, achievementPct: tp.achievementPct, expectedPct: tp.expectedPct, targetLabel: tp.label },
     delivery: { openPOs: openPos.length, dispatchesCompleted: disp.batches, overduePOs: openPos.filter((h) => h.maxOverdue > 0).length, onTimePct: disp.onTimePct },
     cost: {
       rejectedWeight: qual.rejectedWeight, goodCastingWeight: prod.goodWeight, rmConsumedKg: cons.kg,
@@ -667,4 +794,4 @@ async function priceOverview() {
   });
 }
 
-module.exports = { management, production, quality, dispatch, purchase, inventory: inventoryAnalytics, hr: hrAnalytics, sqpdcm, priceSeries, priceOverview, inventoryAging };
+module.exports = { management, production, quality, qualityExplore, finance, financeTotals, dispatch, purchase, inventory: inventoryAnalytics, hr: hrAnalytics, sqpdcm, priceSeries, priceOverview, inventoryAging };

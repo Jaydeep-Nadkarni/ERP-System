@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { Sticker, useStickers } from '../../components/ui/Stickers';
 import { Navigate, useLocation, useNavigate } from 'react-router-dom';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
@@ -15,6 +16,7 @@ export default function Login() {
   const { user, login } = useAuth();
   const navigate = useNavigate();
   const loc = useLocation();
+  const cute = useStickers();
   const [error, setError] = useState('');
   const { register, handleSubmit, formState: { errors, isSubmitting } } = useForm({ resolver: zodResolver(schema), defaultValues: { remember: true } });
   if (user) return <Navigate to={loc.state?.from || '/'} replace />;
@@ -22,8 +24,10 @@ export default function Login() {
   const onSubmit = async (v) => {
     setError('');
     try {
-      await login(v.username.trim().toLowerCase(), v.password, v.remember);
-      navigate(loc.state?.from || '/', { replace: true });
+      const u = await login(v.username.trim().toLowerCase(), v.password, v.remember);
+      let landing = '/';
+      try { landing = u?.preferences?.landing || JSON.parse(localStorage.getItem('erp.prefs') || '{}').landing || '/'; } catch { /* default */ }
+      navigate(loc.state?.from && loc.state.from !== '/' ? loc.state.from : landing, { replace: true });
     } catch (e) {
       setError(errorMessage(e));
     }
@@ -34,6 +38,16 @@ export default function Login() {
       <div className="relative hidden overflow-hidden bg-[var(--sidebar)] p-12 text-white lg:flex lg:flex-col">
         <div className="absolute -right-24 -top-24 size-96 rounded-full bg-molten-500/20 blur-3xl" />
         <div className="absolute -bottom-32 left-10 size-96 rounded-full bg-brand-500/20 blur-3xl" />
+        {cute && (
+          <div className="pointer-events-none absolute inset-0" aria-hidden="true">
+            <Sticker name="bunny" size={110} rotate={-8} motion="wiggle" className="absolute right-12 top-20" />
+            <Sticker name="butterfly" size={70} rotate={12} motion="float" className="absolute right-48 top-10" />
+            <Sticker name="heart" size={44} rotate={-12} motion="float" className="absolute right-20 top-56" style={{ animationDelay: '1s' }} />
+            <Sticker name="sparkle" size={36} motion="float" className="absolute left-1/2 top-40" style={{ animationDelay: '0.5s' }} />
+            <Sticker name="strawberry" size={54} rotate={14} motion="float" className="absolute bottom-24 right-16" style={{ animationDelay: '1.4s' }} />
+            <Sticker name="flower" size={48} rotate={-10} motion="wiggle" className="absolute bottom-10 right-44" />
+          </div>
+        )}
         <div className="relative"><img src="/logo-light.png" alt="Mangesh Alloys" className="h-16 w-auto" /><div className="mt-2 text-xs uppercase tracking-[0.16em] text-brand-300">Foundry ERP</div></div>
         <div className="relative mt-auto max-w-md">
           <Factory className="mb-6 size-10 text-molten-400" />

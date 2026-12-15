@@ -75,7 +75,7 @@ export default function Sqpdcm() {
               <Metric label="Total castings" value={num(d.productivity.totalCastings, 0)} />
               <Metric label="No. of heats" value={d.productivity.heats} />
               <Metric label="Weight produced" value={kg(d.productivity.weightProduced, 0)} />
-              <Metric label="Target weight" value={d.productivity.targetWeight ? kg(d.productivity.targetWeight, 0) : '—'} missing={!d.productivity.targetWeight} sub="pro-rata of monthly target" />
+              <Metric label="Target weight" value={d.productivity.targetWeight ? kg(d.productivity.targetWeight, 0) : '—'} missing={!d.productivity.targetWeight} sub={d.productivity.targetLabel ? `fixed target for ${d.productivity.targetLabel} · good kg month-to-date` : "set in Production → Targets"} />
               <Metric label="Achievement" value={d.productivity.achievementPct === null ? '—' : pct(d.productivity.achievementPct)} missing={d.productivity.achievementPct === null} tone={d.productivity.achievementPct >= 95 ? 'good' : d.productivity.achievementPct !== null && d.productivity.achievementPct < 80 ? 'bad' : undefined} />
             </Section>
             <Section letter="D" title="Delivery" icon={Truck}>

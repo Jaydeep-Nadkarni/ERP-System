@@ -1,8 +1,8 @@
 import { useState } from 'react';
 import { Navigate, Route, Routes, useNavigate, useParams } from 'react-router-dom';
-import { useQuery } from '@tanstack/react-query';
+import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { BarChart3, CalendarRange, ClipboardList, Factory, HardHat, Hourglass, Plus, Target, Trash2, Undo2 } from 'lucide-react';
-import { get, post, del } from '../../services/api';
+import { get, post, put, del } from '../../services/api';
 import { useCan } from '../../context/AuthContext';
 import { useMut, usePagedList, exportUrl } from '../../hooks/useApi';
 import { PageHeader, NavTabs, Grid, Segmented } from '../../components/ui/Layout';
@@ -37,12 +37,7 @@ export default function Production() {
         <Route path="plans" element={<Plans />} />
         <Route path="plans/:id" element={<PlanDetail />} />
         <Route path="pending" element={<Pending />} />
-        <Route path="targets" element={<ResourcePage resource="production-targets" rowLabel="target" newRowDefaults={{ periodType: 'MONTH', periodStart: dayjs().startOf('month').format('YYYY-MM-DD') }} columns={[
-          { key: 'periodType', header: 'Period', type: 'select', options: [{ value: 'MONTH', label: 'Month' }, { value: 'DAY', label: 'Day' }], required: true, width: 100 },
-          { key: 'periodStart', header: 'Period start', type: 'date', required: true, width: 130 },
-          { key: 'mouldingType', header: 'HM/MM (blank = all)', type: 'select', options: [{ value: 'HM', label: 'HM' }, { value: 'MM', label: 'MM' }], width: 150 },
-          { key: 'targetWeight', header: 'Target weight (kg)', type: 'number', width: 150 }, { key: 'targetQty', header: 'Target qty (pcs)', type: 'number', width: 140 }, { key: 'remarks', header: 'Remarks', width: 240 },
-        ]} />} />
+        <Route path="targets" element={<Targets />} />
         <Route path="safety" element={<ResourcePage resource="safety-incidents" rowLabel="incident" newRowDefaults={{ incidentDate: todayIso(), type: 'NEAR_MISS', severity: 'LOW' }} columns={[
           { key: 'incidentDate', header: 'Date', type: 'date', required: true, width: 120 },
           { key: 'type', header: 'Type', type: 'select', required: true, width: 120, options: [{ value: 'ACCIDENT', label: 'Accident' }, { value: 'INCIDENT', label: 'Incident' }, { value: 'NEAR_MISS', label: 'Near miss' }] },
@@ -57,42 +52,70 @@ export default function Production() {
 }
 
 function EntryForm({ open, onClose }) {
-  const empty = { entryDate: todayIso(), shift: 'A', heatNo: '', itemId: null, poLineId: null, machineId: null, qty: '', boxes: '', remarks: '' };
+  // Operators enter only what the company PRODUCTION sheet asks them for; everything else is calculated.
+  const empty = { itemId: null, entryDate: todayIso(), heatNo: '', qtyPoured: '' };
   const [f, setF] = useState(empty);
+  const [tried, setTried] = useState(false);
   const item = useQuery({ queryKey: ['lookup', 'item', f.itemId], queryFn: () => get(`/lookups/items/${f.itemId}`), enabled: !!f.itemId });
-  const line = useQuery({ queryKey: ['lookup', 'po-line', f.poLineId], queryFn: () => get(`/lookups/po-lines/${f.poLineId}`), enabled: !!f.poLineId });
   const i = item.data;
-  const uw = line.data?.unitWeight ?? i?.unitWeight;
-  const save = useMut((b) => post('/production/entries', b), { success: (r) => `Production ${r.entryNo} recorded — ${kg(r.weight, 1)}${r.status === 'PENDING' ? ' (awaiting approval)' : ''}`, invalidate: [['production'], ['po'], ['inventory', 'fg'], ['dashboard'], ['lookup']], onSuccess: () => { setF({ ...empty, entryDate: f.entryDate, shift: f.shift, heatNo: f.heatNo }); } });
+  const poured = Number(f.qtyPoured) || 0;
+  const c = i ? (() => {
+    const uw = Number(i.unitWeight) || 0; const boxQty = Number(i.qtyPerBox) || 1; const rr = i.rrWeight !== null && i.rrWeight !== undefined ? Number(i.rrWeight) : null;
+    const castings = poured * boxQty; const boxWeight = uw * boxQty; const boxWeight2 = boxWeight + (rr || 0);
+    const inHouseRej = 0; // filled in by Quality — inspections of this heat update the row automatically
+    return { uw, boxQty, rr, castings, boxWeight, totalRr: rr !== null ? rr * poured : null, boxWeight2, totalWeight: boxWeight2 * poured, inHouseRej, rejWeight: inHouseRej * uw, okQty: castings - inHouseRej, goodWeight: (castings - inHouseRej) * uw };
+  })() : null;
+  const autoLine = i?.openPoLines?.[0];
+  const invalid = !f.itemId || !f.entryDate || !f.heatNo.trim() || !(poured > 0);
+  const save = useMut((b) => post('/production/entries', b), {
+    success: (r) => `Production ${r.entryNo} recorded — ${num(r.qty, 0)} castings${r.status === 'PENDING' ? ' (awaiting approval)' : ''}`,
+    invalidate: [['production'], ['po'], ['inventory', 'fg'], ['dashboard'], ['lookup'], ['analytics']],
+    onSuccess: () => { setF({ ...empty, entryDate: f.entryDate, heatNo: f.heatNo }); setTried(false); },
+  });
+  const submit = () => { setTried(true); if (!invalid) save.mutate({ itemId: f.itemId, entryDate: f.entryDate, heatNo: f.heatNo.trim(), qtyPoured: f.qtyPoured }); };
+  const Calc = ({ label, value, dp = 2, unit, strong }) => (
+    <div className="min-w-0">
+      <p className="truncate text-[11px] font-medium uppercase tracking-wide text-slate-500">{label}</p>
+      <p className={`tabular truncate text-sm ${strong ? 'font-bold text-brand-700 dark:text-brand-300' : 'font-semibold text-slate-800 dark:text-slate-100'}`}>{value === null || value === undefined ? '—' : typeof value === 'number' ? `${num(value, dp)}${unit ? ` ${unit}` : ''}` : value}</p>
+    </div>
+  );
   return (
-    <Modal open={open} onClose={onClose} size="lg" title="Record production" subtitle="Select the item (or a PO line). Customer, unit weight, core, mould and HM/MM come from the item master; weight is calculated on save."
-      footer={<><Button variant="ghost" onClick={onClose}>Close</Button><Button variant="primary" loading={save.isPending} disabled={!f.itemId || !f.qty} onClick={() => save.mutate({ ...f, boxes: f.boxes === '' ? null : Number(f.boxes), heatNo: f.heatNo || null })}>Save & next</Button></>}>
+    <Modal open={open} onClose={onClose} size="lg" title="Record production" subtitle="Enter the item, date, heat number and quantity poured. Everything else is calculated from the item master, and rejections come from Quality."
+      footer={<><Button variant="ghost" onClick={onClose}>Close</Button><Button variant="primary" loading={save.isPending} onClick={submit}>Save & next</Button></>}>
       <div className="space-y-4">
         <div className="grid gap-3 sm:grid-cols-4">
+          <Field label="Item" required className="sm:col-span-2" error={tried && !f.itemId ? 'Select the item' : undefined}><SearchSelect source="items" value={f.itemId} onChange={(v) => setF({ ...f, itemId: v })} invalid={tried && !f.itemId} /></Field>
           <Field label="Date" required><Input type="date" value={f.entryDate} max={todayIso()} onChange={(e) => setF({ ...f, entryDate: e.target.value })} /></Field>
-          <Field label="Shift"><Select value={f.shift} onChange={(e) => setF({ ...f, shift: e.target.value })} options={['A', 'B', 'C', 'G']} /></Field>
-          <Field label="Heat number" hint="Existing or new"><Input value={f.heatNo} onChange={(e) => setF({ ...f, heatNo: e.target.value.toUpperCase() })} /></Field>
-          <Field label="Furnace / machine"><SearchSelect source="machines" value={f.machineId} onChange={(v) => setF({ ...f, machineId: v })} /></Field>
-          <Field label="Item" required className="sm:col-span-2"><SearchSelect source="items" value={f.itemId} onChange={(v) => setF({ ...f, itemId: v, poLineId: null })} /></Field>
-          <Field label="Against PO line" className="sm:col-span-2" hint={i ? `${i.openPoLines.length} open line(s) with pending production` : 'Select an item'}>
-            <SearchSelect value={f.poLineId} disabled={!i} placeholder="Not linked (stock production)" onChange={(v) => setF({ ...f, poLineId: v })}
-              options={(i?.openPoLines || []).map((l) => ({ value: l.id, label: l.poNumber, sub: `to produce ${num(l.pendingProductionQty, 0)} · committed ${date(l.committedDate)}` }))} />
+          <Field label="Heat No" required error={tried && !f.heatNo.trim() ? 'Enter the heat number' : undefined} hint="e.g. 24L26-01"><Input value={f.heatNo} invalid={tried && !f.heatNo.trim()} onChange={(e) => setF({ ...f, heatNo: e.target.value.toUpperCase() })} /></Field>
+          <Field label="Quantity poured (boxes)" required className="sm:col-span-2" error={tried && !(poured > 0) ? 'Enter the quantity poured' : undefined}
+            hint={i ? `${i.qtyPerBox || 1} casting(s) per box from the item master` : undefined}>
+            <Input inputMode="decimal" value={f.qtyPoured} invalid={tried && !(poured > 0)} onChange={(e) => setF({ ...f, qtyPoured: e.target.value })} />
           </Field>
         </div>
-        {i && (
-          <div className="grid grid-cols-3 gap-3 rounded-xl border border-dashed border-brand-200 bg-brand-50/40 p-3 sm:grid-cols-6 dark:border-brand-900 dark:bg-brand-950/20">
-            <ReadValue label="Customer" value={i.customer?.name} /><ReadValue label="Unit weight" value={kg(uw, 3)} mono /><ReadValue label="HM/MM" value={i.mouldingType} />
-            <ReadValue label="Mould" value={i.moldType} /><ReadValue label="Core" value={i.coreRequired ? `${i.coreType} · ${kg(i.coreWeightTotal, 2)}` : 'No'} /><ReadValue label="FG stock" value={num(i.fgStock, 0)} mono />
-            {line.data && <><ReadValue label="PO pending prod." value={num(line.data.pendingProductionQty, 0)} mono /><ReadValue label="PO committed" value={date(line.data.committedDate)} /></>}
-          </div>
-        )}
-        <div className="grid gap-3 sm:grid-cols-4">
-          <Field label="Quantity produced (pcs)" required><Input inputMode="numeric" value={f.qty} onChange={(e) => setF({ ...f, qty: e.target.value, boxes: i?.qtyPerBox > 1 && e.target.value ? String(Math.ceil(Number(e.target.value) / i.qtyPerBox)) : f.boxes })} /></Field>
-          <Field label="Boxes"><Input inputMode="numeric" value={f.boxes} onChange={(e) => setF({ ...f, boxes: e.target.value })} /></Field>
-          <ReadValue label="Production weight" value={uw && f.qty ? kg(Number(f.qty) * Number(uw), 1) : '—'} mono className="pt-1" />
-          <ReadValue label="Pouring weight (incl. RR)" value={i?.pouringWeight && f.qty ? kg(Number(f.qty) * Number(i.pouringWeight), 1) : '—'} mono className="pt-1" />
+        <div className="rounded-xl border border-dashed border-brand-200 bg-brand-50/40 p-3 dark:border-brand-900 dark:bg-brand-950/20">
+          <p className="mb-2 text-[11px] font-semibold uppercase tracking-wide text-brand-700 dark:text-brand-300">Calculated automatically</p>
+          {!i ? <p className="text-sm text-slate-500">Select an item to see the calculated values.</p> : (
+            <div className="grid grid-cols-2 gap-x-4 gap-y-3 sm:grid-cols-4">
+              <Calc label="Customer name" value={i.customer?.name || '—'} />
+              <Calc label="Unit weight" value={c.uw} dp={3} unit="kg" />
+              <Calc label="Box quantity" value={c.boxQty} dp={0} />
+              <Calc label="Box weight" value={c.boxWeight} unit="kg" />
+              <Calc label="No. of castings" value={c.castings} dp={0} strong />
+              <Calc label="RR weight" value={c.rr} unit="kg" />
+              <Calc label="Total RR weight" value={c.totalRr} unit="kg" />
+              <Calc label="Box weight incl. RR" value={c.boxWeight2} unit="kg" />
+              <Calc label="Total weight" value={c.totalWeight} unit="kg" strong />
+              <Calc label="In-house rejected weight" value={c.rejWeight} unit="kg" />
+              <Calc label="In-house OK quantity" value={c.okQty} dp={0} />
+              <Calc label="Good casting weight" value={c.goodWeight} unit="kg" strong />
+              <Calc label="MM/HM" value={i.mouldingType} />
+              <Calc label="PO (auto-linked)" value={autoLine ? autoLine.poNumber : 'Stock — no open PO'} />
+              <Calc label="FG stock now" value={Number(i.fgStock)} dp={0} />
+              <Calc label="Month" value={dayjs(f.entryDate).format('MMM-YYYY')} />
+            </div>
+          )}
+          {i && <p className="mt-3 text-xs text-slate-500">In-house rejection is 0 until Quality inspects this heat; the rejected weight, OK quantity and good casting weight then update on the production row by themselves.</p>}
         </div>
-        <Field label="Remarks"><Textarea rows={2} value={f.remarks} onChange={(e) => setF({ ...f, remarks: e.target.value })} /></Field>
       </div>
     </Modal>
   );
@@ -105,13 +128,17 @@ function Entries() {
   const [open, setOpen] = useState(false);
   const [rev, setRev] = useState(null);
   const [status, setStatus] = useState('');
-  const list = usePagedList(['production', 'entries'], '/production/entries', { pageSize: 50, filters: { status: status || undefined } });
+  const [rs, setRs] = useState('ACTIVE');
+  const list = usePagedList(['production', 'entries'], '/production/entries', { pageSize: 50, filters: { status: status || undefined, recordStatus: rs } });
   const decide = useMut(({ id, approve }) => post(`/production/entries/${id}/decision`, { approve }), { success: 'Decision recorded', invalidate: [['production'], ['po']] });
-  const reverse = useMut(({ id, reason }) => post(`/production/entries/${id}/reverse`, { reason }), { success: 'Entry reversed', invalidate: [['production'], ['po'], ['inventory', 'fg']], onSuccess: () => setRev(null) });
+  const reverse = useMut(({ id, reason }) => del(`/production/entries/${id}`, { reason }), { success: 'Entry deleted — stock, PO and quality figures recalculated', invalidate: [['production'], ['po'], ['inventory', 'fg'], ['quality'], ['analytics'], ['dashboard']], onSuccess: () => setRev(null) });
   return (
     <Card noPad title="Production entries" actions={canCreate && <Button variant="primary" size="sm" icon={Plus} onClick={() => setOpen(true)}>Record production</Button>}>
       <DataTable server={list.server} data={list.rows} loading={list.query.isLoading} error={list.query.error} onExport={list.exportFile} dense
-        toolbar={<Segmented value={status} onChange={setStatus} options={[{ value: '', label: 'All' }, { value: 'PENDING', label: 'Awaiting approval' }, { value: 'APPROVED', label: 'Approved' }]} />}
+        toolbar={<div className="flex flex-wrap gap-2">
+          <Segmented value={status} onChange={setStatus} options={[{ value: '', label: 'All' }, { value: 'PENDING', label: 'Awaiting approval' }, { value: 'APPROVED', label: 'Approved' }]} />
+          <Segmented value={rs} onChange={setRs} options={[{ value: 'ACTIVE', label: 'Active' }, { value: 'REVERSED', label: 'Deleted' }]} />
+        </div>}
         rowClassName={(r) => (r.recordStatus === 'REVERSED' ? 'opacity-50 line-through' : '')}
         columns={[
           // same columns, order and formulas as the company PRODUCTION sheet
@@ -137,12 +164,12 @@ function Entries() {
           { key: 'act', header: '', sortable: false, cell: (r) => r.recordStatus === 'ACTIVE' && (
             <div className="flex justify-end gap-1">
               {r.status === 'PENDING' && canApprove && <><Button size="xs" variant="ghost" onClick={() => decide.mutate({ id: r.id, approve: false })}>Reject</Button><Button size="xs" variant="primary" onClick={() => decide.mutate({ id: r.id, approve: true })}>Approve</Button></>}
-              {canReverse && <Button size="xs" variant="danger-ghost" className="opacity-0 group-hover:opacity-100" icon={Undo2} onClick={() => setRev(r)} />}
+              {canReverse && <Button size="xs" variant="danger-ghost" icon={Trash2} onClick={() => setRev(r)} title="Delete entry">Delete</Button>}
             </div>
           ) },
         ]} />
       <EntryForm open={open} onClose={() => setOpen(false)} />
-      <ConfirmDialog open={!!rev} onClose={() => setRev(null)} danger requireReason title={`Reverse ${rev?.entryNo}?`} message="Finished-goods stock and PO produced quantity are corrected. Inspections of this entry must be reversed first." confirmLabel="Reverse" loading={reverse.isPending} onConfirm={(reason) => reverse.mutate({ id: rev.id, reason })} />
+      <ConfirmDialog open={!!rev} onClose={() => setRev(null)} danger requireReason title={`Delete ${rev?.entryNo}?`} message={`${rev?.item?.name || ''} · heat ${rev?.sheet?.heat || '—'} · ${num(rev?.qty, 0)} castings. The entry and its quality inspections are removed from lists and reports; finished-goods stock and PO produced quantity are corrected. It stays in the audit trail and under 'Deleted'.`} confirmLabel="Delete" loading={reverse.isPending} onConfirm={(reason) => reverse.mutate({ id: rev.id, reason })} />
     </Card>
   );
 }
@@ -254,26 +281,41 @@ function Pending() {
 
 export function ProductionDashboard() {
   const { range, setRange, params } = useDateRange('thisMonth');
-  const q = useQuery({ queryKey: ['analytics', 'production', params], queryFn: () => get('/analytics/production', params) });
+  const [sel, setSel] = useState({}); // Power BI-style cross filter: { itemId|customerId|hmMm: { id, label } }
+  const selParams = Object.fromEntries(Object.entries(sel).map(([key, v]) => [key, v.id]));
+  const q = useQuery({ queryKey: ['analytics', 'production', params, selParams], queryFn: () => get('/analytics/production', { ...params, ...selParams }), placeholderData: keepPreviousData });
   const d = q.data;
   const k = d?.kpis;
+  const tp = k?.targetProgress;
+  const toggle = (dim, id, label) => setSel((s0) => { const n = { ...s0 }; if (n[dim] && String(n[dim].id) === String(id)) delete n[dim]; else n[dim] = { id, label }; return n; });
   if (q.isError) return <ErrorState error={q.error} onRetry={q.refetch} />;
   return (
     <div className="space-y-4">
-      <div className="flex justify-end"><DateRangePicker range={range} onChange={setRange} /></div>
+      <div className="flex flex-wrap items-center justify-end gap-2">
+        {Object.entries(sel).map(([dim, v]) => (
+          <button key={dim} type="button" onClick={() => toggle(dim, v.id)} className="inline-flex items-center gap-1 rounded-full bg-brand-100 px-2.5 py-1 text-xs font-medium text-brand-800 hover:bg-brand-200 dark:bg-brand-950 dark:text-brand-200">
+            {{ itemId: 'Item', customerId: 'Customer', hmMm: 'HM/MM' }[dim]}: <b>{v.label}</b> ✕
+          </button>
+        ))}
+        {Object.keys(sel).length > 0 && <Button size="xs" variant="ghost" onClick={() => setSel({})}>Clear filters</Button>}
+        {Object.keys(sel).length === 0 && <span className="mr-auto text-xs text-slate-500">Tip: click any item, customer or HM/MM slice to filter every chart.</span>}
+        <DateRangePicker range={range} onChange={setRange} />
+      </div>
       {d && <MissingData items={d.missing} />}
       <Grid cols={4}>
         <StatCard label="Production weight" value={k && num(k.weight.value, 0)} unit="kg" change={k?.weight.changePct} loading={!k} sub={k && `${num(k.qty.value, 0)} castings · ${k.heats.value} heats`} accent />
-        <StatCard label="Target achievement" value={k?.achievementPct !== null && k?.achievementPct !== undefined ? pct(k.achievementPct) : '—'} loading={!k} sub={k?.target ? `of ${num(k.target, 0)} kg` : 'No target'} />
+        <StatCard label={tp ? `Monthly target · ${tp.label}` : 'Monthly target'} value={tp?.achievementPct !== null && tp?.achievementPct !== undefined ? pct(tp.achievementPct) : '—'} loading={!k}
+          tone={tp?.achievementPct !== null && tp?.achievementPct !== undefined && tp.achievementPct < tp.expectedPct * 0.9 ? 'warning' : undefined}
+          sub={tp?.target ? `${num(tp.actual, 0)} of ${num(tp.target, 0)} kg · ${pct(tp.expectedPct, 0)} of month gone` : 'Set it in Production → Targets'} />
         <StatCard label="Efficiency (good / gross)" value={k?.efficiencyPct !== null && k ? pct(k.efficiencyPct) : '—'} loading={!k} sub={k && `${num(k.goodWeight.value, 0)} kg good`} />
         <StatCard label="Pending production" value={k && num(k.pendingProductionWeight, 0)} unit="kg" loading={!k} sub={k && `${num(k.pendingProductionQty, 0)} pcs on open POs`} />
       </Grid>
       <div className="grid gap-4 xl:grid-cols-3">
         <Card className="xl:col-span-2" title="Production trend" subtitle="kg — HM and MM stacked">{!d ? <LoadingBlock /> : <TrendChart data={d.trend} granularity={d.granularity} stacked series={[{ key: 'hm', name: 'HM', type: 'bar' }, { key: 'mm', name: 'MM', type: 'bar' }]} unit="kg" dp={0} />}</Card>
-        <Card title="HM / MM split">{!d ? <LoadingBlock /> : <Donut data={d.byHmMm} nameKey="type" valueKey="weight" unit="kg" dp={0} />}</Card>
+        <Card title="HM / MM split">{!d ? <LoadingBlock /> : <Donut data={d.byHmMm} nameKey="type" valueKey="weight" unit="kg" dp={0} activeId={sel.hmMm?.id} onSelect={(r) => toggle('hmMm', r.type, r.type)} />}</Card>
         <Card title="Target vs actual" subtitle="Monthly, kg">{!d ? <LoadingBlock /> : <TrendChart data={d.targetVsActual.map((t) => ({ date: t.month, actual: t.actual, target: t.target }))} granularity="month" series={[{ key: 'actual', name: 'Actual', type: 'bar' }, { key: 'target', name: 'Target', type: 'line', dashed: true }]} unit="kg" dp={0} />}</Card>
-        <Card title="Item-wise production" subtitle="kg">{!d ? <LoadingBlock /> : <BarList data={d.byItem} labelKey="item" valueKey="weight" unit="kg" dp={0} />}</Card>
-        <Card title="Customer-wise production" subtitle="kg">{!d ? <LoadingBlock /> : <BarList data={d.byCustomer} labelKey="customer" valueKey="weight" unit="kg" dp={0} />}</Card>
+        <Card title="Item-wise production" subtitle="good casting kg — click to filter">{!d ? <LoadingBlock /> : <BarList data={d.byItem} labelKey="item" idKey="itemId" valueKey="weight" unit="kg" dp={0} activeId={sel.itemId?.id} onSelect={(r) => toggle('itemId', r.itemId, r.item)} />}</Card>
+        <Card title="Customer-wise production" subtitle="good casting kg — click to filter">{!d ? <LoadingBlock /> : <BarList data={d.byCustomer} labelKey="customer" idKey="customerId" valueKey="weight" unit="kg" dp={0} activeId={sel.customerId?.id} onSelect={(r) => r.customerId && toggle('customerId', r.customerId, r.customer)} />}</Card>
       </div>
       <Grid cols={2}>
         <StatCard label="Capacity utilisation" value={k?.utilisationPct !== null && k ? pct(k.utilisationPct) : '—'} loading={!k} sub={k?.capacityKg ? `of ${num(k.capacityKg, 0)} kg furnace capacity` : 'Set machine capacity to enable'} />
@@ -281,5 +323,63 @@ export function ProductionDashboard() {
       </Grid>
       <Card noPad title="Heat-wise production" subtitle="Latest heats in the period">{!d ? <LoadingBlock /> : <DataTable searchable={false} dense data={d.byHeat} emptyTitle="No heats" columns={[{ key: 'heatNo', header: 'Heat' }, { key: 'date', header: 'Date', cell: (r) => date(r.date) }, { key: 'items', header: 'Items', align: 'right' }, { key: 'qty', header: 'Castings', align: 'right', cell: (r) => num(r.qty, 0) }, { key: 'weight', header: 'Weight', align: 'right', cell: (r) => kg(r.weight, 1) }, { key: 'goodWeight', header: 'Good weight', align: 'right', cell: (r) => kg(r.goodWeight, 1) }, { key: 'yield', header: 'Good %', align: 'right', accessor: (r) => (r.weight ? `${((r.goodWeight / r.weight) * 100).toFixed(1)}%` : '—') }]} />}</Card>
     </div>
+  );
+}
+
+/** Fixed monthly production target — one figure per month; achievement = good casting weight produced in that month. */
+function Targets() {
+  const canEdit = useCan('production.plan.manage');
+  const [year, setYear] = useState(dayjs().year());
+  const [edit, setEdit] = useState({}); // month -> { targetWeight, targetQty, remarks }
+  const q = useQuery({ queryKey: ['production', 'targets', year], queryFn: () => get('/production/targets', { year }) });
+  const save = useMut(({ month, body }) => put(`/production/targets/${month}`, body), {
+    success: 'Monthly target saved', invalidate: [['production'], ['analytics'], ['dashboard']],
+    onSuccess: (_r, v) => setEdit((e) => { const n = { ...e }; delete n[v.month]; return n; }),
+  });
+  const d = q.data;
+  const toneOf = (m) => (m.achievementPct === null ? 'brand' : m.state === 'CLOSED' ? (m.achievementPct >= 100 ? 'success' : m.achievementPct >= 90 ? 'warning' : 'danger') : (m.achievementPct >= m.expectedPct ? 'success' : m.achievementPct >= m.expectedPct * 0.9 ? 'warning' : 'danger'));
+  if (q.isError) return <ErrorState error={q.error} onRetry={q.refetch} />;
+  return (
+    <Card noPad title="Monthly production targets" subtitle="One fixed target per month. Every dashboard (Today, This week, This month) shows how much of the month's target is complete — good casting weight from the 1st of the month."
+      actions={<div className="flex items-center gap-1">
+        <Button size="sm" variant="ghost" onClick={() => setYear(year - 1)}>‹ {year - 1}</Button>
+        <span className="px-2 text-sm font-semibold">{year}</span>
+        <Button size="sm" variant="ghost" onClick={() => setYear(year + 1)}>{year + 1} ›</Button>
+      </div>}>
+      {!d ? <LoadingBlock /> : (
+        <div className="overflow-x-auto">
+          <table className="w-full text-sm">
+            <thead><tr className="border-b border-slate-200 text-left text-[11px] uppercase tracking-wide text-slate-500 dark:border-slate-700">
+              <th className="px-4 py-2">Month</th><th className="px-3 py-2 text-right">Target (kg)</th><th className="px-3 py-2 text-right">Target (pcs)</th>
+              <th className="px-3 py-2 text-right">Good weight produced</th><th className="px-3 py-2 text-right">Castings</th><th className="w-64 px-3 py-2">Completion</th><th className="px-3 py-2">Remarks</th><th className="px-3 py-2" />
+            </tr></thead>
+            <tbody>
+              {d.months.map((m) => {
+                const e = edit[m.month];
+                return (
+                  <tr key={m.month} className="border-b border-slate-100 dark:border-slate-800">
+                    <td className="px-4 py-2 font-medium">{m.label}{m.state === 'RUNNING' && <span className="ml-2 rounded bg-brand-100 px-1.5 py-0.5 text-[10px] font-semibold text-brand-700 dark:bg-brand-950 dark:text-brand-300">CURRENT</span>}</td>
+                    <td className="px-3 py-1.5 text-right">{e ? <Input className="h-8 w-28 text-right" inputMode="decimal" autoFocus value={e.targetWeight} onChange={(ev) => setEdit({ ...edit, [m.month]: { ...e, targetWeight: ev.target.value } })} /> : <span className="tabular">{m.target ? num(m.target, 0) : <span className="text-slate-300">not set</span>}</span>}</td>
+                    <td className="px-3 py-1.5 text-right">{e ? <Input className="h-8 w-24 text-right" inputMode="numeric" value={e.targetQty} onChange={(ev) => setEdit({ ...edit, [m.month]: { ...e, targetQty: ev.target.value } })} /> : <span className="tabular">{m.targetQty ? num(m.targetQty, 0) : '—'}</span>}</td>
+                    <td className="tabular px-3 py-2 text-right font-semibold">{m.state === 'FUTURE' ? '—' : kg(m.actual, 0)}</td>
+                    <td className="tabular px-3 py-2 text-right">{m.state === 'FUTURE' ? '—' : num(m.qty, 0)}</td>
+                    <td className="px-3 py-2">{m.target && m.state !== 'FUTURE' ? (
+                      <div>
+                        <Progress value={m.actual} max={m.target} tone={toneOf(m)} />
+                        <p className="mt-0.5 text-[11px] text-slate-500"><b className="text-slate-700 dark:text-slate-200">{pct(m.achievementPct)}</b> complete{m.state === 'RUNNING' ? ` · ${pct(m.expectedPct, 0)} of month gone · ${kg(Math.max(0, m.target - m.actual), 0)} to go` : ''}</p>
+                      </div>) : <span className="text-xs text-slate-400">{m.state === 'FUTURE' ? 'Not started' : 'Set a target'}</span>}</td>
+                    <td className="px-3 py-1.5">{e ? <Input className="h-8" value={e.remarks} onChange={(ev) => setEdit({ ...edit, [m.month]: { ...e, remarks: ev.target.value } })} /> : <span className="text-xs text-slate-500">{m.remarks}</span>}</td>
+                    <td className="px-3 py-1.5 text-right whitespace-nowrap">{canEdit && (e
+                      ? <><Button size="xs" variant="ghost" onClick={() => setEdit((x) => { const n = { ...x }; delete n[m.month]; return n; })}>Cancel</Button><Button size="xs" variant="primary" loading={save.isPending} onClick={() => save.mutate({ month: m.month, body: e })}>Save</Button></>
+                      : <Button size="xs" variant="ghost" onClick={() => setEdit({ ...edit, [m.month]: { targetWeight: m.target ?? '', targetQty: m.targetQty ?? '', remarks: m.remarks } })}>{m.target ? 'Edit' : 'Set target'}</Button>)}</td>
+                  </tr>
+                );
+              })}
+            </tbody>
+            <tfoot><tr className="font-semibold"><td className="px-4 py-2">Year {d.year}</td><td className="tabular px-3 py-2 text-right">{num(d.totals.target, 0)}</td><td /><td className="tabular px-3 py-2 text-right">{kg(d.totals.actual, 0)}</td><td colSpan={4} /></tr></tfoot>
+          </table>
+        </div>
+      )}
+    </Card>
   );
 }

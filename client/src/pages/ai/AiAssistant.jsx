@@ -4,7 +4,7 @@ import clsx from 'clsx';
 import { AlertTriangle, CheckCircle2, Info, Lightbulb, RefreshCw, ShieldCheck, Sparkles, TrendingDown, UserCheck } from 'lucide-react';
 import { PageHeader, Segmented } from '../../components/ui/Layout';
 import { DateRangePicker, useDateRange } from '../../components/ui/DateRange';
-import { ErrorState, Skeleton } from '../../components/ui/Feedback';
+import { EmptyState, ErrorState, Skeleton } from '../../components/ui/Feedback';
 import { Button } from '../../components/ui/Button';
 import { ChatPanel } from '../../components/ai/ChatPanel';
 import { get } from '../../services/api';
@@ -98,6 +98,14 @@ export default function AiAssistant() {
   const status = useQuery({ queryKey: ['ai', 'status'], queryFn: () => get('/ai/status'), staleTime: 300000 });
   const sections = status.data?.sections || [];
   const [tab, setTab] = useState('chat');
+  if (status.data?.switchedOff) {
+    return (
+      <div className="space-y-4">
+        <PageHeader title="AI Assistant" subtitle="Ask questions in plain language about live ERP data" icon={Sparkles} />
+        <section className="card"><EmptyState icon={Sparkles} title="The AI assistant is switched off" message="An administrator switched it off for the whole system (Administration → Settings → AI assistant)." /></section>
+      </div>
+    );
+  }
   return (
     <div className="space-y-4">
       <PageHeader title="AI Assistant" subtitle={`Ask questions in plain language and get AI insights on live ERP data${status.data?.model ? ` · ${status.data.model}` : ''}`} icon={Sparkles}

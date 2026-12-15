@@ -2,7 +2,8 @@ import { useEffect, useState } from 'react';
 import { Navigate, Route, Routes } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import dayjs from 'dayjs';
-import { BarChart3, CalendarCheck, IndianRupee, Lock, Save, Users, Wallet } from 'lucide-react';
+import { BarChart3, Briefcase, CalendarCheck, ClipboardList, IndianRupee, Lock, Save, Users, Wallet } from 'lucide-react';
+import { OfficeStaff, Muster, LabourCost } from './LabourCost';
 import { get, post } from '../../services/api';
 import { useCan } from '../../context/AuthContext';
 import { useMut, exportUrl } from '../../hooks/useApi';
@@ -36,6 +37,7 @@ const SALARY_COLUMNS = [
   { key: 'workingHours', header: 'WORKING HRS', type: 'number', width: 110 },
   { key: 'otType', header: 'OT TYPE', type: 'select', width: 110, options: [{ value: 'fixed', label: 'fixed' }, { value: 'per hour', label: 'per hour' }] },
   { key: 'otRate', header: 'OT RATE', type: 'number', width: 100 }, { key: 'transportAllowance', header: 'TRANSPORT ALLOWANCE', type: 'number', width: 170 },
+  { key: 'hra', header: 'HRA (staff / month)', type: 'number', width: 150 }, { key: 'conveyance', header: 'Conveyance (month)', type: 'number', width: 150 }, { key: 'otherAllowance', header: 'Other allowance (month)', type: 'number', width: 170 },
   { key: 'remarks', header: 'Remarks', width: 200 },
 ];
 
@@ -46,14 +48,18 @@ export default function Hr() {
     <>
       <PageHeader title="HR" subtitle="Employee master, attendance and overtime. Pay data is visible only to authorised HR users." icon={Users} />
       <NavTabs items={[
-        { to: 'employees', label: 'Employees', icon: Users }, ...(canAtt ? [{ to: 'attendance', label: 'Attendance', icon: CalendarCheck }] : []),
-        ...(canSalary ? [{ to: 'salary', label: 'Salary structures', icon: Wallet }, { to: 'wages', label: 'Wage estimate', icon: IndianRupee }] : []),
+        { to: 'employees', label: 'Workers', icon: Users }, { to: 'staff', label: 'Office staff', icon: Briefcase },
+        ...(canAtt ? [{ to: 'attendance', label: 'Attendance', icon: CalendarCheck }, { to: 'muster', label: 'Monthly muster', icon: ClipboardList }] : []),
+        ...(canSalary ? [{ to: 'labour-cost', label: 'Labour cost', icon: IndianRupee }, { to: 'salary', label: 'Salary structures', icon: Wallet }, { to: 'wages', label: 'Wage estimate', icon: IndianRupee }] : []),
         { to: 'analytics', label: 'Analytics', icon: BarChart3 },
       ]} />
       <Routes>
         <Route index element={<Navigate to="employees" replace />} />
         <Route path="employees" element={<ResourcePage resource="employees" rowLabel="employee" columns={EMPLOYEE_COLUMNS} newRowDefaults={{ status: 'ACTIVE', reportType: 'daily wage', salaryType: 'WEEKLY' }} />} />
         <Route path="attendance" element={<Attendance />} />
+        <Route path="staff" element={<OfficeStaff />} />
+        <Route path="muster" element={canAtt || canSalary ? <Muster /> : <Restricted />} />
+        <Route path="labour-cost" element={canSalary ? <LabourCost /> : <Restricted />} />
         <Route path="salary" element={canSalary ? <ResourcePage resource="salary-structures" rowLabel="salary structure" columns={SALARY_COLUMNS} newRowDefaults={{ rateUnit: 'PER_DAY', effectiveFrom: todayIso() }} /> : <Restricted />} />
         <Route path="wages" element={canSalary ? <Wages /> : <Restricted />} />
         <Route path="analytics" element={<HrDashboard />} />

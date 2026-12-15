@@ -1,10 +1,19 @@
 import clsx from 'clsx';
+import { Sticker, stickerFor, useStickers } from './Stickers';
 import { Link, NavLink } from 'react-router-dom';
 import { ChevronRight } from 'lucide-react';
 
 export function PageHeader({ title, subtitle, breadcrumbs = [], actions, icon: Icon }) {
+  const cute = useStickers();
   return (
-    <div className="mb-5 flex flex-wrap items-end justify-between gap-3">
+    <div className="relative mb-5 flex flex-wrap items-end justify-between gap-3">
+      {cute && (
+        <div className="pointer-events-none absolute -top-3 right-0 hidden items-start gap-1 md:flex" aria-hidden="true">
+          <Sticker name={stickerFor(title, 3)} size={34} rotate={-12} motion="float" />
+          <Sticker name="sparkle" size={22} rotate={8} motion="float" style={{ animationDelay: '1.2s' }} />
+          <Sticker name={stickerFor(title, 6)} size={40} rotate={10} motion="wiggle" />
+        </div>
+      )}
       <div className="min-w-0">
         {breadcrumbs.length > 0 && (
           <nav className="mb-1.5 flex items-center gap-1 text-xs text-slate-500" aria-label="Breadcrumb">
@@ -17,7 +26,8 @@ export function PageHeader({ title, subtitle, breadcrumbs = [], actions, icon: I
           </nav>
         )}
         <div className="flex items-center gap-2.5">
-          {Icon && <span className="rounded-lg bg-brand-50 p-2 text-brand-700 dark:bg-brand-950 dark:text-brand-300"><Icon className="size-5" /></span>}
+          {cute ? <Sticker name={stickerFor(title)} size={42} rotate={-8} motion="wiggle" />
+            : Icon && <span className="rounded-lg bg-brand-50 p-2 text-brand-700 dark:bg-brand-950 dark:text-brand-300"><Icon className="size-5" /></span>}
           <div className="min-w-0">
             <h1 className="truncate text-xl font-semibold tracking-tight text-slate-900 dark:text-white">{title}</h1>
             {subtitle && <p className="mt-0.5 text-sm text-slate-500">{subtitle}</p>}

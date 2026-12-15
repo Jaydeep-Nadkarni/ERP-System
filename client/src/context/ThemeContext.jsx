@@ -6,6 +6,7 @@ export const COLOR_THEMES = [
   { id: 'forest', name: 'Forest Green', note: 'Deep green with amber accent', swatch: ['#133f33', '#1d775c', '#e5b012'] },
   { id: 'graphite', name: 'Graphite', note: 'Neutral grey with red accent', swatch: ['#2b303c', '#515d78', '#ec4659'] },
   { id: 'copper', name: 'Copper', note: 'Warm copper with teal accent', swatch: ['#563123', '#a45831', '#14b8a6'] },
+  { id: 'anjali', name: 'Anjali Pink', note: 'Girly pink with lavender, cute stickers included', swatch: ['#7e1948', '#f0438d', '#c084fc'] },
 ];
 
 const ThemeContext = createContext({ theme: 'light', toggle: () => {}, colorTheme: 'mangesh', setColorTheme: () => {}, setTheme: () => {} });

@@ -47,7 +47,11 @@ function createApp() {
   v1.get('/meta', async (_req, res, next) => {
     try {
       const settings = require('./services/settingsService');
-      res.json({ demoData: !!(await settings.get('system.demoData')), companyName: await settings.get('company.name'), version: require('../package.json').version });
+      const aiOn = (await settings.get('ai.enabled')) !== false;
+      res.json({
+        demoData: !!(await settings.get('system.demoData')), companyName: await settings.get('company.name'), version: require('../package.json').version,
+        ai: { enabled: aiOn, askButton: aiOn && (await settings.get('ai.askButton')) !== false },
+      });
     } catch (e) { next(e); }
   });
   v1.use('/resources', require('./routes/resources'));

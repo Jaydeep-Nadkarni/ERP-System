@@ -25,8 +25,9 @@ router.get('/entries', requirePermission('production.view'), asyncHandler(async 
 }));
 router.post('/entries', requirePermission('production.entry.create'), validate(z.object({
   entryDate: date(), shift: strOpt(10), heatId: idOpt(), heatNo: strOpt(40), itemId: idOpt(), poLineId: idOpt(), machineId: idOpt(),
-  qty: dec({ positive: true }), boxes: z.coerce.number().int().min(0).nullable().optional(), remarks: strOpt(),
-})), asyncHandler(async (req, res) => res.status(201).json(await svc.createEntry(ctxOf(req), req.body))));
+  qty: dec({ positive: true }).optional(), qtyPoured: dec({ positive: true }).optional(), boxes: z.coerce.number().int().min(0).nullable().optional(), remarks: strOpt(),
+}).refine((b) => b.qty || b.qtyPoured, { message: 'Enter the quantity poured', path: ['qtyPoured'] })), asyncHandler(async (req, res) => res.status(201).json(await svc.createEntry(ctxOf(req), req.body))));
+router.delete('/entries/:id', requirePermission('production.reverse'), validate(z.object({ reason: z.string().trim().min(3) })), asyncHandler(async (req, res) => res.json(await svc.deleteEntry(ctxOf(req), req.params.id, req.body.reason))));
 router.post('/entries/:id/decision', requirePermission('production.entry.approve'), validate(z.object({ approve: z.boolean(), note: strOpt() })), asyncHandler(async (req, res) => res.json(await svc.decideEntry(ctxOf(req), req.params.id, req.body.approve, req.body.note))));
 router.post('/entries/:id/reverse', requirePermission('production.reverse'), validate(z.object({ reason: z.string().min(3) })), asyncHandler(async (req, res) => res.json(await svc.reverseEntry(ctxOf(req), req.params.id, req.body.reason))));
 
@@ -49,6 +50,10 @@ router.delete('/plans/:id', requirePermission('production.plan.manage'), asyncHa
   res.json({ ok: true });
 }));
 
+// ───── fixed monthly targets ─────
+router.get('/targets', requireAnyPermission('production.view', 'analytics.view'), asyncHandler(async (req, res) => res.json(await svc.targetYear(req.query.year))));
+router.put('/targets/:month', requirePermission('production.plan.manage'), validate(z.object({ targetWeight: decOpt({ min: 0 }), targetQty: decOpt({ min: 0 }), remarks: strOpt() })), asyncHandler(async (req, res) => res.json(await svc.setMonthTarget(ctxOf(req), req.params.month, req.body))));
+
 // ───── quality ─────
 router.get('/inspections', requireAnyPermission('quality.view'), asyncHandler(async (req, res) => {
   const r = await svc.listInspections(exportQuery(req));
@@ -59,10 +64,15 @@ router.get('/inspections', requireAnyPermission('quality.view'), asyncHandler(as
   res.json(r);
 }));
 router.post('/inspections', requirePermission('quality.inspection.create'), validate(z.object({
-  inspectionDate: date(), productionEntryId: idOpt(), itemId: idOpt(), heatId: idOpt(), stage: z.string().default('FINAL'), inspectedQty: dec({ positive: true }),
+  inspectionDate: date(), productionEntryId: idOpt(), itemId: idOpt(), heatId: idOpt(), heatNo: strOpt(40), stage: z.enum(svc.STAGES).default('FINAL'), inspectedQty: dec({ positive: true }),
   materialQuality: strOpt(30), inspectorName: strOpt(100), remarks: strOpt(),
-  rejections: z.array(z.object({ defectId: id(), qty: dec({ positive: true }), reason: strOpt(), rootCause: strOpt(), correctiveAction: strOpt() })).default([]),
+  rejections: z.array(z.object({
+    defectId: id(), qty: dec({ positive: true }), reason: strOpt(),
+    rootCause: z.string({ required_error: 'Root cause is required' }).trim().min(2, 'Root cause is required'),
+    correctiveAction: z.string({ required_error: 'Corrective action is required' }).trim().min(2, 'Corrective action is required'),
+  })).default([]),
 })), asyncHandler(async (req, res) => res.status(201).json(await svc.createInspection(ctxOf(req), req.body))));
+router.delete('/inspections/:id', requirePermission('quality.reverse'), validate(z.object({ reason: z.string().trim().min(3) })), asyncHandler(async (req, res) => res.json(await svc.reverseInspection(ctxOf(req), req.params.id, `Deleted: ${req.body.reason}`))));
 router.post('/inspections/:id/reverse', requirePermission('quality.reverse'), validate(z.object({ reason: z.string().min(3) })), asyncHandler(async (req, res) => res.json(await svc.reverseInspection(ctxOf(req), req.params.id, req.body.reason))));
 
 module.exports = router;

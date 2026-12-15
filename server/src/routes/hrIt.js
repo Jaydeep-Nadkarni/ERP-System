@@ -2,7 +2,7 @@
 const express = require('express');
 const hrSvc = require('../services/hrService');
 const itSvc = require('../services/itService');
-const { requirePermission, hasPermission } = require('../middleware/auth');
+const { requirePermission, requireAnyPermission, hasPermission } = require('../middleware/auth');
 const { validate } = require('../middleware/validate');
 const { z, dateOpt, decOpt, id, strOpt } = require('../validators/common');
 const { asyncHandler } = require('../utils/errors');
@@ -30,6 +30,37 @@ hr.get('/wages', requirePermission('hr.salary.view'), asyncHandler(async (req, r
   if (await exportIfRequested(req, res, data.rows, { name: 'Wage estimate', title: `Wage estimate ${data.from} to ${data.to} (estimate, not payroll)` })) return;
   res.json(data);
 }));
+// monthly muster (what was worked — no pay data) and labour cost (pay data)
+const month = z.string().regex(/^\d{4}-\d{2}$/, 'Use YYYY-MM');
+hr.get('/muster', requireAnyPermission('hr.attendance.manage', 'hr.salary.view'), asyncHandler(async (req, res) => res.json(await hrSvc.musterSheet(req.query.month))));
+hr.post('/muster', requireAnyPermission('hr.attendance.manage', 'hr.salary.manage'), validate(z.object({
+  month,
+  rows: z.array(z.object({ employeeId: id(), daysWorked: decOpt({ min: 0, max: 31 }), otHours: decOpt({ min: 0 }), outputQty: decOpt({ min: 0 }), incentive: decOpt({ min: 0 }), remarks: strOpt() })).min(1),
+})), asyncHandler(async (req, res) => res.json(await hrSvc.saveMuster(ctxOf(req), req.body))));
+hr.get('/labour-cost', requirePermission('hr.salary.view'), asyncHandler(async (req, res) => {
+  const data = await hrSvc.labourCost(req.query.month);
+  if (await exportIfRequested(req, res, data.rows, { name: 'Labour cost', title: `Labour cost ${data.label}${data.estimate ? ' (contains estimates)' : ''}`, columns: [
+    { header: 'Code', key: 'employeeCode' }, { header: 'Name', key: 'name' }, { header: 'Designation', key: 'designation' }, { header: 'Category', key: 'categoryLabel' },
+    { header: 'Rate unit', key: 'rateUnit' }, { header: 'Rate', key: 'rate' }, { header: 'Days', key: 'days' }, { header: 'OT hrs', key: 'otHours' }, { header: 'Output', key: 'output' },
+    { header: 'Basic / wages', key: 'basic' }, { header: 'Allowances', key: 'allowances' }, { header: 'Overtime', key: 'overtime' }, { header: 'Transport', key: 'transport' }, { header: 'Incentive', key: 'incentive' },
+    { header: 'Gross', key: 'gross' }, { header: 'Employer PF', key: 'employerPf' }, { header: 'Employer ESI', key: 'employerEsi' }, { header: 'Cost to company', key: 'cost' }, { header: 'Basis', key: 'basis' },
+  ] })) return;
+  res.json(data);
+}));
+hr.get('/labour-cost/trend', requirePermission('hr.salary.view'), asyncHandler(async (req, res) => res.json(await hrSvc.labourTrend(req.query.year))));
+
+// office staff (white collar)
+hr.get('/staff', requirePermission('hr.view'), asyncHandler(async (req, res) => res.json(await hrSvc.staffList(hasPermission(req.user, 'hr.salary.view')))));
+const staffSchema = z.object({
+  name: z.string().trim().min(2), employeeCode: strOpt(20), designation: strOpt(80), departmentId: z.coerce.number().int().positive().nullable().optional(),
+  status: z.enum(['ACTIVE', 'RESIGNED', 'TERMINATED', 'ON_LEAVE']).optional(), joiningDate: strOpt(10), leavingDate: strOpt(10), phone: strOpt(30),
+  pfApplicable: z.boolean().optional(), esiApplicable: z.boolean().optional(), remarks: strOpt(),
+  basic: decOpt({ min: 0 }), hra: decOpt({ min: 0 }), conveyance: decOpt({ min: 0 }), otherAllowance: decOpt({ min: 0 }), effectiveFrom: strOpt(10), salaryRemarks: strOpt(),
+});
+const staffPerm = (req, _res, next) => (req.body?.basic !== undefined && req.body?.basic !== null && req.body?.basic !== '' ? requirePermission('hr.manage', 'hr.salary.manage') : requirePermission('hr.manage'))(req, _res, next);
+hr.post('/staff', staffPerm, validate(staffSchema), asyncHandler(async (req, res) => res.status(201).json(await hrSvc.saveStaff(ctxOf(req), req.body))));
+hr.put('/staff/:id', staffPerm, validate(staffSchema), asyncHandler(async (req, res) => res.json(await hrSvc.saveStaff(ctxOf(req), req.body, Number(req.params.id)))));
+
 hr.get('/employees/:id', requirePermission('hr.view'), asyncHandler(async (req, res) => res.json(await hrSvc.employeeDetail(req.params.id, hasPermission(req.user, 'hr.salary.view')))));
 
 // ───────────── IT ─────────────

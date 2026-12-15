@@ -73,12 +73,26 @@
   --a-50:#f0fdfa; --a-100:#ccfbf1; --a-400:#2dd4bf; --a-500:#14b8a6; --a-600:#0d9488; --a-700:#0f766e;
   --sidebar:#3f2419; --sidebar-dark:#1e110b;
 }
+[data-theme="anjali"] {
+  --b-50:#fff0f6; --b-100:#ffe1ee; --b-200:#ffc4de; --b-300:#ff97c4; --b-400:#fb67a7; --b-500:#f0438d;
+  --b-600:#dc2777; --b-700:#b81c62; --b-800:#981a53; --b-900:#7e1948; --b-950:#4d0827;
+  --a-50:#faf5ff; --a-100:#f3e8ff; --a-400:#c084fc; --a-500:#a855f7; --a-600:#9333ea; --a-700:#7e22ce;
+  --sidebar:#7a1747; --sidebar-dark:#2a0c1c;
+  /* light surfaces get a soft blush instead of grey */
+  --color-slate-50:#fff7fa; --color-slate-100:#fdeef4; --color-slate-200:#f7dce8; --color-slate-300:#ecc2d4;
+  --chart-1:#ec4899; --chart-2:#a855f7; --chart-3:#fb923c; --chart-4:#14b8a6; --chart-5:#f472b6; --chart-6:#6366f1; --chart-7:#facc15; --chart-8:#e11d48;
+  --chart-grid:#f6dbe7;
+}
+.dark[data-theme="anjali"] {
+  --chart-1:#f472b6; --chart-2:#c084fc; --chart-3:#fdba74; --chart-4:#5eead4; --chart-5:#f9a8d4; --chart-6:#a5b4fc; --chart-7:#fde047; --chart-8:#fb7185;
+}
 
 /* Dark mode: neutral surfaces tinted to match the colour theme (instead of the default navy slate) */
 :root, [data-theme="mangesh"] { --n-950:#0e0f0a; --n-900:#171812; --n-800:#25261d; --n-700:#3a3b30; --n-600:#57584b; }
 [data-theme="steel"]    { --n-950:#0a0f1a; --n-900:#111827; --n-800:#1e293b; --n-700:#334155; --n-600:#475569; }
 [data-theme="forest"]   { --n-950:#0a100e; --n-900:#111916; --n-800:#1d2824; --n-700:#2f3d38; --n-600:#4b5a54; }
 [data-theme="graphite"] { --n-950:#0c0d10; --n-900:#141518; --n-800:#212328; --n-700:#33363d; --n-600:#4e525b; }
+[data-theme="anjali"]   { --n-950:#150a10; --n-900:#1f1018; --n-800:#301a26; --n-700:#482837; --n-600:#6a3d52; }
 [data-theme="copper"]   { --n-950:#110d0b; --n-900:#1a1512; --n-800:#28211d; --n-700:#3c332e; --n-600:#5a4f49; }
 .dark {
   --color-slate-950: var(--n-950); --color-slate-900: var(--n-900); --color-slate-800: var(--n-800);
@@ -117,3 +131,19 @@ body {
   .table-head { @apply sticky top-0 z-10 bg-slate-50/95 text-left text-[11px] font-semibold uppercase tracking-wide text-slate-500 backdrop-blur dark:bg-slate-900/95 dark:text-slate-400; }
   .divide-soft > * + * { @apply border-t border-slate-100 dark:border-slate-800; }
 }
+
+/* ───── Anjali Pink: cute extras (only for that theme) ───── */
+[data-theme="anjali"] body {
+  background-image: radial-gradient(circle at 1px 1px, rgb(236 72 153 / 0.10) 1.2px, transparent 0);
+  background-size: 22px 22px;
+}
+.dark[data-theme="anjali"] body { background-image: radial-gradient(circle at 1px 1px, rgb(244 114 182 / 0.08) 1.2px, transparent 0); }
+[data-theme="anjali"] .card { border-radius: 1.1rem; box-shadow: 0 1px 2px rgb(219 39 119 / 0.05), 0 6px 18px -12px rgb(219 39 119 / 0.25); }
+[data-theme="anjali"] .input { border-radius: 0.8rem; }
+[data-theme="anjali"] ::selection { background: #ffc4de; color: #4d0827; }
+.sticker { pointer-events: none; user-select: none; filter: drop-shadow(0 2px 3px rgb(176 36 95 / 0.18)); }
+.sticker-float { animation: sticker-float 4.5s ease-in-out infinite; }
+.sticker-wiggle { animation: sticker-wiggle 5s ease-in-out infinite; transform-origin: 50% 80%; }
+@keyframes sticker-float { 0%, 100% { transform: translateY(0) rotate(var(--r, 0deg)); } 50% { transform: translateY(-5px) rotate(var(--r, 0deg)); } }
+@keyframes sticker-wiggle { 0%, 88%, 100% { transform: rotate(var(--r, 0deg)); } 92% { transform: rotate(calc(var(--r, 0deg) - 8deg)); } 96% { transform: rotate(calc(var(--r, 0deg) + 8deg)); } }
+@media (prefers-reduced-motion: reduce) { .sticker-float, .sticker-wiggle { animation: none; } }

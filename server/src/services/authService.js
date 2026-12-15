@@ -35,7 +35,17 @@ function publicUser(user) {
     permissions: user.role.code === 'SUPER_ADMIN' ? ['*'] : user.role.permissions.map((rp) => rp.permission.key),
     mustChangePassword: user.mustChangePassword,
     lastLoginAt: user.lastLoginAt,
+    preferences: user.preferences || {},
   };
+}
+
+/** Personal display preferences (dashboard layout, density, Ask AI button …) — merged, never contains secrets. */
+async function savePreferences(userId, patch) {
+  const user = await prisma.user.findUnique({ where: { id: userId }, select: { preferences: true } });
+  const next = { ...(user?.preferences || {}), ...patch };
+  if (JSON.stringify(next).length > 20000) throw badRequest('Preferences are too large');
+  await prisma.user.update({ where: { id: userId }, data: { preferences: next } });
+  return next;
 }
 
 const userInclude = { role: { include: { permissions: { include: { permission: true } } } }, department: true };
@@ -84,4 +94,4 @@ async function changePassword(ctx, { currentPassword, newPassword }, currentSess
   invalidateUserCache(user.id);
 }
 
-module.exports = { login, logout, me, changePassword, hashPassword, assertStrongPassword, publicUser, userInclude };
+module.exports = { login, logout, me, changePassword, savePreferences, hashPassword, assertStrongPassword, publicUser, userInclude };

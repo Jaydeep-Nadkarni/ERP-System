@@ -243,6 +243,7 @@ model User {
   departmentId       Int?       @map("department_id")
   status             UserStatus @default(ACTIVE)
   mustChangePassword Boolean    @default(false) @map("must_change_password")
+  preferences        Json?
   lastLoginAt        DateTime?  @map("last_login_at")
   passwordChangedAt  DateTime?  @map("password_changed_at")
   createdAt          DateTime   @default(now()) @map("created_at")
@@ -1190,6 +1191,7 @@ model Employee {
   department       Department?       @relation(fields: [departmentId], references: [id])
   salaryStructures SalaryStructure[]
   attendance       Attendance[]
+  musters          MonthlyMuster[]
 
   @@index([departmentId])
   @@index([nameKey])
@@ -1206,6 +1208,9 @@ model SalaryStructure {
   otType             String?  @map("ot_type") @db.VarChar(20) // fixed | per hour
   otRate             Decimal? @map("ot_rate") @db.Decimal(14, 4)
   transportAllowance Decimal? @map("transport_allowance") @db.Decimal(14, 2)
+  hra                Decimal? @db.Decimal(14, 2) // monthly — office staff
+  conveyance         Decimal? @db.Decimal(14, 2) // monthly — office staff
+  otherAllowance     Decimal? @map("other_allowance") @db.Decimal(14, 2) // monthly
   remarks            String?
   createdAt          DateTime @default(now()) @map("created_at")
 
@@ -1575,4 +1580,25 @@ model ClosingStockCastingLine {
 
   @@index([closingId])
   @@map("closing_stock_casting_lines")
+}
+
+/// Monthly muster: what each employee worked in a month (drives the labour-cost calculation).
+model MonthlyMuster {
+  id          Int      @id @default(autoincrement())
+  employeeId  Int      @map("employee_id")
+  month       DateTime @db.Date // first day of the month
+  daysWorked  Decimal? @map("days_worked") @db.Decimal(6, 2) // paid days (staff) / present days (workers)
+  otHours     Decimal? @map("ot_hours") @db.Decimal(8, 2)
+  outputQty   Decimal? @map("output_qty") @db.Decimal(14, 3) // kg / pcs for contract workers
+  incentive   Decimal? @db.Decimal(14, 2) // bonus / incentive paid this month
+  remarks     String?
+  updatedById Int?     @map("updated_by_id")
+  createdAt   DateTime @default(now()) @map("created_at")
+  updatedAt   DateTime @updatedAt @map("updated_at")
+
+  employee Employee @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+
+  @@unique([employeeId, month])
+  @@index([month])
+  @@map("monthly_musters")
 }

@@ -17,13 +17,24 @@ const perUser = rateLimit({
   message: { error: { code: 'AI_RATE_LIMIT', message: 'Too many AI requests — please wait a minute.' } },
 });
 
-router.get('/status', (req, res) => {
+const settings = require('../services/settingsService');
+
+router.get('/status', asyncHandler(async (req, res) => {
+  const switchedOn = (await settings.get('ai.enabled')) !== false;
   res.json({
-    enabled: env.aiEnabled && !!env.AI_DATABASE_URL,
+    enabled: switchedOn && env.aiEnabled && !!env.AI_DATABASE_URL, switchedOff: !switchedOn,
     model: env.aiEnabled ? env.GROQ_MODEL : null,
     sections: Object.entries(SECTIONS).filter(([, s]) => s.perms.some((p) => hasPermission(req.user, p))).map(([k]) => k),
   });
-});
+}));
+
+// Administration → Settings → ai.enabled switches the whole assistant off for every user
+router.use(asyncHandler(async (req, res, next) => {
+  if ((await settings.get('ai.enabled')) === false) {
+    return res.status(403).json({ error: { code: 'AI_DISABLED', message: 'The AI assistant has been switched off by the administrator.' } });
+  }
+  return next();
+}));
 
 const SUGGEST = [
   { perm: ['production.view', 'analytics.view'], q: 'How much did we produce this month vs last month (kg)?' },

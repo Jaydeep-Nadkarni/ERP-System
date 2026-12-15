@@ -63,8 +63,18 @@ export function TrendChart({ data, series, height = 260, unit, granularity = 'da
 }
 
 /** Horizontal ranked bars (top items, defects, vendors…). One measure, one colour. */
-export function BarList({ data, labelKey, valueKey, unit, height, color, onSelect, dp = 1, max = 12 }) {
+/** Stable colour per category, so the same item / defect keeps its colour across every cross-filtered visual. */
+export function colorFor(key) {
+  const s = String(key ?? '');
+  let h = 0;
+  for (let i = 0; i < s.length; i += 1) h = (h * 31 + s.charCodeAt(i)) >>> 0;
+  return SERIES[h % SERIES.length];
+}
+
+export function BarList({ data, labelKey, valueKey, unit, height, color, onSelect, dp = 1, max = 12, idKey, activeId }) {
   const rows = (data || []).slice(0, max);
+  const hasActive = activeId !== undefined && activeId !== null && activeId !== '';
+  const isActive = (r) => hasActive && String(r[idKey || labelKey]) === String(activeId);
   if (!rows.length) return <EmptyState title="No data in this period" className="py-8" />;
   return (
     <ResponsiveContainer width="100%" height={height || Math.max(140, rows.length * 30 + 20)}>
@@ -75,7 +85,10 @@ export function BarList({ data, labelKey, valueKey, unit, height, color, onSelec
         <Bar dataKey={valueKey} name={unit ? `Value (${unit})` : 'Value'} fill={color || SERIES[0]} radius={[0, 4, 4, 0]} maxBarSize={18}
           label={{ position: 'right', fontSize: 11, fill: 'var(--chart-axis)', formatter: (v) => num(v, dp) }}
           onClick={onSelect ? (d) => onSelect(d.payload || d) : undefined} cursor={onSelect ? 'pointer' : undefined}>
-          {!color && rows.map((_, i) => <Cell key={i} fill={SERIES[i % SERIES.length]} />)}
+          {rows.map((r, i) => (
+            <Cell key={i} fill={color || (idKey ? colorFor(r[labelKey]) : SERIES[i % SERIES.length])}
+              fillOpacity={hasActive && !isActive(r) ? 0.25 : 1} stroke={isActive(r) ? 'var(--chart-axis)' : undefined} strokeWidth={isActive(r) ? 1.5 : 0} />
+          ))}
         </Bar>
       </BarChart>
     </ResponsiveContainer>
@@ -83,7 +96,11 @@ export function BarList({ data, labelKey, valueKey, unit, height, color, onSelec
 }
 
 /** Part-to-whole for ≤ 6 categories (HM/MM, status). Labelled legend always shown. */
-export function Donut({ data, nameKey = 'name', valueKey = 'value', height = 200, unit, dp = 1 }) {
+export function Donut({ data, nameKey = 'name', valueKey = 'value', height = 200, unit, dp = 1, onSelect, idKey, activeId, labelFor }) {
+  const hasActive = activeId !== undefined && activeId !== null && activeId !== '';
+  const idOf = (d) => String(d[idKey || nameKey]);
+  const dim = (d) => hasActive && idOf(d) !== String(activeId);
+  const shown = (d) => (labelFor ? labelFor(d[nameKey]) : d[nameKey]);
   const rows = (data || []).filter((d) => Number(d[valueKey]) > 0);
   if (!rows.length) return <EmptyState title="No data" className="py-8" />;
   const total = rows.reduce((a, d) => a + Number(d[valueKey]), 0);
@@ -92,8 +109,9 @@ export function Donut({ data, nameKey = 'name', valueKey = 'value', height = 200
       <div style={{ width: height, height }} className="shrink-0">
         <ResponsiveContainer>
           <PieChart>
-            <Pie data={rows} dataKey={valueKey} nameKey={nameKey} innerRadius="62%" outerRadius="95%" paddingAngle={2} stroke="none">
-              {rows.map((_, i) => <Cell key={i} fill={SERIES[i % SERIES.length]} />)}
+            <Pie data={rows} dataKey={valueKey} nameKey={nameKey} innerRadius="62%" outerRadius="95%" paddingAngle={2} stroke="none"
+              onClick={onSelect ? (d) => onSelect(d.payload || d) : undefined} cursor={onSelect ? 'pointer' : undefined}>
+              {rows.map((d, i) => <Cell key={i} fill={SERIES[i % SERIES.length]} fillOpacity={dim(d) ? 0.25 : 1} />)}
             </Pie>
             <Tooltip content={<ChartTooltip unit={unit} dp={dp} />} />
           </PieChart>
@@ -101,8 +119,8 @@ export function Donut({ data, nameKey = 'name', valueKey = 'value', height = 200
       </div>
       <ul className="min-w-0 flex-1 space-y-1.5 text-xs">
         {rows.map((d, i) => (
-          <li key={d[nameKey]} className="flex items-center justify-between gap-2">
-            <span className="flex min-w-0 items-center gap-1.5 text-slate-600 dark:text-slate-300"><span className="size-2.5 shrink-0 rounded-sm" style={{ background: SERIES[i % SERIES.length] }} /><span className="truncate">{d[nameKey]}</span></span>
+          <li key={d[nameKey]} className={`flex items-center justify-between gap-2 ${onSelect ? 'cursor-pointer rounded px-1 hover:bg-slate-50 dark:hover:bg-slate-800' : ''} ${dim(d) ? 'opacity-40' : ''}`} onClick={onSelect ? () => onSelect(d) : undefined}>
+            <span className="flex min-w-0 items-center gap-1.5 text-slate-600 dark:text-slate-300"><span className="size-2.5 shrink-0 rounded-sm" style={{ background: SERIES[i % SERIES.length] }} /><span className="truncate">{shown(d)}</span></span>
             <span className="tabular shrink-0 font-semibold text-slate-800 dark:text-slate-100">{num(d[valueKey], dp)}{unit ? ` ${unit}` : ''} <span className="font-normal text-slate-400">{((Number(d[valueKey]) / total) * 100).toFixed(0)}%</span></span>
           </li>
         ))}

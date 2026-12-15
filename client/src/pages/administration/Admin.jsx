@@ -6,6 +6,7 @@ import { get, post, patch, put } from '../../services/api';
 import { useAuth } from '../../context/AuthContext';
 import { useMut, usePagedList } from '../../hooks/useApi';
 import { PageHeader, NavTabs } from '../../components/ui/Layout';
+import { Switch } from '../../components/ui/Switch';
 import { Card } from '../../components/ui/Card';
 import { DataTable } from '../../components/data/DataTable';
 import { StatusBadge } from '../../components/ui/Badge';
@@ -127,10 +128,22 @@ function SettingsPage() {
   if (q.isError) return <ErrorState error={q.error} />;
   if (!q.data) return <LoadingBlock />;
   const groups = q.data.reduce((a, s) => { const g = s.key.split('.')[0]; (a[g] = a[g] || []).push(s); return a; }, {});
+  const val = (key) => q.data.find((x) => x.key === key)?.value !== false;
+  const aiCard = (
+    <Card title="AI assistant" subtitle="Switch the assistant on or off for every user of this system" className="lg:col-span-2">
+      <div className="grid gap-4 sm:grid-cols-2">
+        <Switch checked={val('ai.enabled')} onChange={(v) => save.mutate({ key: 'ai.enabled', value: v })} label="AI assistant enabled"
+          description="Off = the AI page, the chat and AI insights are disabled for everyone, and the server refuses AI requests." />
+        <Switch checked={val('ai.askButton')} disabled={!val('ai.enabled')} onChange={(v) => save.mutate({ key: 'ai.askButton', value: v })} label="Show the “Ask AI” button"
+          description="The floating button at the bottom-right of every page. Users can also hide it for themselves in their own Settings." />
+      </div>
+    </Card>
+  );
   const parse = (s, raw) => (typeof s.default === 'number' || (s.default === null && /cost|pct|days|factor/i.test(s.key)) ? (raw === '' ? null : Number(raw)) : typeof s.default === 'boolean' ? raw === 'true' : raw);
   return (
     <div className="grid gap-4 lg:grid-cols-2">
-      {Object.entries(groups).map(([g, list]) => (
+      {aiCard}
+      {Object.entries(groups).filter(([g]) => g !== 'ai').map(([g, list]) => (
         <Card key={g} title={titleCase(g)} noPad>
           <ul className="divide-soft">
             {list.map((s) => {

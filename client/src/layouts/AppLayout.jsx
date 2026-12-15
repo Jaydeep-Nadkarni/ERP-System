@@ -1,8 +1,9 @@
-import { useState } from 'react';
+import { useCallback, useState } from 'react';
 import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { useQuery, useQueryClient, useMutation } from '@tanstack/react-query';
 import clsx from 'clsx';
-import { Bell, CheckCheck, ChevronsLeft, ChevronsRight, KeyRound, LogOut, Menu, Maximize2, Moon, Palette, Sparkles, Sun, Wifi, WifiOff, X } from 'lucide-react';
+import { Bell, CheckCheck, ChevronsLeft, ChevronsRight, KeyRound, LogOut, Menu, Maximize2, Moon, Palette, Search, Sparkles, Star, Sun, Wifi, WifiOff, X } from 'lucide-react';
+import { CommandPalette, ShortcutsHelp, useDestinations, useGlobalShortcuts, useRecentTracker } from '../components/ui/CommandPalette';
 import { NAV } from './navigation';
 import { useAuth } from '../context/AuthContext';
 import { useTheme } from '../context/ThemeContext';
@@ -45,15 +46,20 @@ function SidebarStickers({ collapsed }) {
 function Sidebar({ collapsed, onNavigate }) {
   const { can } = useAuth();
   const { meta } = usePrefs();
+  const { prefs } = usePrefs();
+  const dest = useDestinations();
   const aiOff = meta.ai?.enabled === false;
+  const hidden = prefs.sidebarHidden || [];
+  const pinned = (prefs.pinned || []).map((to) => dest.find((d) => d.to === to)).filter(Boolean);
+  const sections = [...(pinned.length ? [{ section: 'Pinned', items: pinned.map((p) => ({ ...p, end: true, perms: [] })) }] : []), ...NAV];
   return (
-    <nav className="flex-1 overflow-y-auto px-2 pb-4">
-      {NAV.map((sec) => {
-        const items = sec.items.filter((i) => (!i.perms.length || can(...i.perms)) && !(aiOff && i.to === '/ai'));
+    <nav className="scroll-quiet sidebar-scroll flex-1 overflow-y-auto px-2 pb-4">
+      {sections.map((sec) => {
+        const items = sec.items.filter((i) => (!i.perms.length || can(...i.perms)) && !(aiOff && i.to === '/ai') && (sec.section === 'Pinned' || !hidden.includes(i.to)));
         if (!items.length) return null;
         return (
           <div key={sec.section} className="mt-4">
-            {!collapsed && <div className="mb-1 px-3 text-[10px] font-semibold uppercase tracking-[0.12em] text-brand-300/60">{sec.section}</div>}
+            {!collapsed && <div className="mb-1 flex items-center gap-1 px-3 text-[10px] font-semibold uppercase tracking-[0.12em] text-brand-300/60">{sec.section === 'Pinned' && <Star className="size-3 fill-current" />}{sec.section}</div>}
             {items.map(({ to, label, icon: Icon, end }) => (
               <NavLink key={to} to={to} end={end} onClick={onNavigate} title={collapsed ? label : undefined}
                 className={({ isActive }) => clsx('group mb-0.5 flex items-center gap-2.5 rounded-lg px-3 py-2 text-[13px] font-medium transition',
@@ -112,6 +118,10 @@ export function AppLayout() {
   const [menu, setMenu] = useState(false);
   const [pwOpen, setPwOpen] = useState(false);
   const unread = useQuery({ queryKey: ['notifications', 'count'], queryFn: () => get('/notifications', { pageSize: 1, unread: 'true' }), refetchInterval: 120000 });
+  const [palette, setPalette] = useState(false);
+  const [help, setHelp] = useState(false);
+  useRecentTracker();
+  useGlobalShortcuts({ openPalette: useCallback(() => setPalette(true), []), openHelp: useCallback(() => setHelp(true), []) });
   const toggleCollapsed = () => { localStorage.setItem('erp.nav', collapsed ? 'open' : 'collapsed'); setCollapsed(!collapsed); };
 
   return (
@@ -144,7 +154,10 @@ export function AppLayout() {
             <span className="text-slate-300">·</span>
             <span>{user?.role?.name}</span>
           </div>
-          <div className="ml-auto flex items-center gap-1">
+          <button type="button" onClick={() => setPalette(true)} className="ml-auto hidden h-8 w-64 items-center gap-2 rounded-lg border border-slate-200 bg-slate-50 px-3 text-xs text-slate-400 hover:border-slate-300 md:flex dark:border-slate-700 dark:bg-slate-800/60">
+            <Search className="size-3.5" /><span className="flex-1 text-left">Go to…</span><kbd className="rounded border border-slate-200 bg-white px-1 text-[10px] dark:border-slate-600 dark:bg-slate-900">Ctrl K</kbd>
+          </button>
+          <div className="ml-auto flex items-center gap-1 md:ml-0">
             <span title={connected ? 'Live updates connected' : 'Live updates disconnected — data refreshes on navigation'} className={clsx('mr-1 hidden items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-medium sm:inline-flex', connected ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950/50 dark:text-emerald-400' : 'bg-slate-100 text-slate-500 dark:bg-slate-800')}>
               {connected ? <Wifi className="size-3" /> : <WifiOff className="size-3" />}{connected ? 'Live' : 'Offline'}
             </span>
@@ -178,6 +191,8 @@ export function AppLayout() {
         </main>
       </div>
       <NotificationPanel open={notifOpen} onClose={() => setNotifOpen(false)} />
+      <CommandPalette open={palette} onClose={() => setPalette(false)} />
+      <ShortcutsHelp open={help} onClose={() => setHelp(false)} />
       <AiLauncher />
       <Modal open={pwOpen || !!user?.mustChangePassword} onClose={() => !user?.mustChangePassword && setPwOpen(false)} title="Change password" size="sm" subtitle={user?.mustChangePassword ? 'Your password must be changed before continuing.' : undefined}>
         <ChangePasswordForm onDone={() => setPwOpen(false)} />

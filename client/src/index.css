@@ -109,10 +109,23 @@ body {
 .tabular { font-variant-numeric: tabular-nums; }
 ::selection { @apply bg-brand-200 text-brand-950; }
 
-/* scrollbars */
-* { scrollbar-width: thin; scrollbar-color: rgb(148 163 184 / 0.5) transparent; }
-*::-webkit-scrollbar { width: 9px; height: 9px; }
+/* scrollbars — slim, no ▲▼ arrow buttons.
+   Chrome/Edge ignore ::-webkit-scrollbar (and fall back to the Windows bar with arrows) as soon as the standard
+   scrollbar-width / scrollbar-color are set, so those are only given to Firefox. */
+*::-webkit-scrollbar { width: 8px; height: 8px; background: transparent; }
+*::-webkit-scrollbar-button { display: none; width: 0; height: 0; }
+*::-webkit-scrollbar-track, *::-webkit-scrollbar-corner { background: transparent; }
 *::-webkit-scrollbar-thumb { background: rgb(148 163 184 / 0.45); border-radius: 9px; border: 2px solid transparent; background-clip: padding-box; }
+*::-webkit-scrollbar-thumb:hover { background-color: rgb(100 116 139 / 0.6); }
+@supports not selector(::-webkit-scrollbar) {
+  * { scrollbar-width: thin; scrollbar-color: rgb(148 163 184 / 0.5) transparent; }
+}
+/* sidebar, top bar and slide-over panels: scrollbar invisible until hovered */
+.scroll-quiet { scrollbar-width: none; }
+.scroll-quiet::-webkit-scrollbar { width: 0; height: 0; }
+.scroll-quiet:hover { scrollbar-width: thin; }
+.scroll-quiet:hover::-webkit-scrollbar { width: 6px; height: 6px; }
+.sidebar-scroll::-webkit-scrollbar-thumb { background-color: rgb(255 255 255 / 0.18); }
 
 @layer components {
   .card { @apply rounded-xl border border-slate-200/80 bg-white shadow-[0_1px_2px_rgba(15,23,42,0.04)] dark:border-slate-800 dark:bg-slate-900; }
@@ -147,3 +160,15 @@ body {
 @keyframes sticker-float { 0%, 100% { transform: translateY(0) rotate(var(--r, 0deg)); } 50% { transform: translateY(-5px) rotate(var(--r, 0deg)); } }
 @keyframes sticker-wiggle { 0%, 88%, 100% { transform: rotate(var(--r, 0deg)); } 92% { transform: rotate(calc(var(--r, 0deg) - 8deg)); } 96% { transform: rotate(calc(var(--r, 0deg) + 8deg)); } }
 @media (prefers-reduced-motion: reduce) { .sticker-float, .sticker-wiggle { animation: none; } }
+
+/* personal preferences (Settings → My preferences) */
+.no-stickers .sticker { display: none !important; }
+.no-motion *, .no-motion *::before, .no-motion *::after { animation-duration: 0.001ms !important; animation-iteration-count: 1 !important; transition-duration: 0.001ms !important; scroll-behavior: auto !important; }
+[data-density='compact'] .card-header { padding-top: 0.5rem; padding-bottom: 0.5rem; }
+[data-density='compact'] main > div { padding-top: 0.75rem; padding-bottom: 0.75rem; }
+[data-density='compact'] .space-y-5 > :not(:last-child), [data-density='compact'] .space-y-4 > :not(:last-child) { margin-bottom: 0.75rem; }
+[data-density='compact'] .input { height: 2rem; }
+@media print {
+  aside, header, .print\:hidden { display: none !important; }
+  main { overflow: visible !important; }
+}

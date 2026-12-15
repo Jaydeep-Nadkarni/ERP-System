@@ -1,5 +1,6 @@
-import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
+import { Fragment, createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
+import { MotionConfig } from 'framer-motion';
 import { get, put } from '../services/api';
 import { useAuth } from './AuthContext';
 
@@ -14,6 +15,10 @@ export const DEFAULT_PREFS = {
   motion: true, // animations
   dashboardHidden: [], // Overview widgets the user switched off
   dashboardOrder: [], // Overview widget order
+  pinned: [], // pages pinned to the top of the sidebar
+  sidebarHidden: [], // sidebar pages the user hid
+  numberStyle: 'indian', // indian (1,00,000) | international (100,000)
+  dateFormat: 'DD MMM YYYY',
 };
 
 const PrefsContext = createContext({ prefs: DEFAULT_PREFS, setPref: () => {}, setPrefs: () => {}, meta: {} });
@@ -24,6 +29,8 @@ export function PrefsProvider({ children }) {
   const [prefs, setState] = useState(() => {
     try { return { ...DEFAULT_PREFS, ...JSON.parse(localStorage.getItem(LS) || '{}') }; } catch { return DEFAULT_PREFS; }
   });
+  window.__erpNumberLocale = prefs.numberStyle === 'international' ? 'en-US' : 'en-IN';
+  window.__erpDateFormat = prefs.dateFormat || 'DD MMM YYYY';
   const timer = useRef(null);
   const pending = useRef({});
 
@@ -39,6 +46,8 @@ export function PrefsProvider({ children }) {
     root.dataset.density = prefs.density;
     root.classList.toggle('no-motion', prefs.motion === false);
     root.classList.toggle('no-stickers', prefs.stickers === false);
+    window.__erpNumberLocale = prefs.numberStyle === 'international' ? 'en-US' : 'en-IN';
+    window.__erpDateFormat = prefs.dateFormat || 'DD MMM YYYY';
   }, [prefs]);
 
   const setPrefs = useCallback((patch) => {
@@ -58,7 +67,7 @@ export function PrefsProvider({ children }) {
   const meta = metaQ.data || {};
 
   const value = useMemo(() => ({ prefs, setPref, setPrefs, meta }), [prefs, setPref, setPrefs, meta]);
-  return <PrefsContext.Provider value={value}>{children}</PrefsContext.Provider>;
+  return <PrefsContext.Provider value={value}><MotionConfig reducedMotion={prefs.motion === false ? 'always' : 'user'}><Fragment key={`${prefs.numberStyle}|${prefs.dateFormat}`}>{children}</Fragment></MotionConfig></PrefsContext.Provider>;
 }
 
 export const usePrefs = () => useContext(PrefsContext);

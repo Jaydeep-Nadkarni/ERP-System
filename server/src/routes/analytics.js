@@ -20,6 +20,7 @@ const SECTIONS = {
 
 const linkage = require('../services/linkageService');
 const LINK_PERMS = ['analytics.view', 'production.view', 'quality.view', 'dispatch.view', 'inventory.view', 'po.view', 'masters.view'];
+router.get('/compare', requireAnyPermission('analytics.view', 'production.view', 'quality.view', 'dispatch.view', 'purchase.view', 'finance.view'), asyncHandler(async (req, res) => res.json(await require('../services/compareService').compare(req.query, req.user))));
 router.get('/linkage/map', requireAnyPermission(...LINK_PERMS), asyncHandler(async (req, res) => res.json(await linkage.map(req.user))));
 router.get('/linkage/heat', requireAnyPermission('production.view', 'quality.view', 'inventory.view', 'analytics.view'), asyncHandler(async (req, res) => res.json(await linkage.traceHeat(req.user, req.query.heatNo))));
 

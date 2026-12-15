@@ -1,8 +1,11 @@
 import dayjs from 'dayjs';
 
-const nf = (dp) => new Intl.NumberFormat('en-IN', { minimumFractionDigits: 0, maximumFractionDigits: dp });
+// number grouping and date style follow the user's preference (Settings → My preferences)
+const locale = () => (typeof window !== 'undefined' && window.__erpNumberLocale) || 'en-IN';
+const dateFmt = () => (typeof window !== 'undefined' && window.__erpDateFormat) || 'DD MMM YYYY';
+const nf = (dp, loc) => new Intl.NumberFormat(loc, { minimumFractionDigits: 0, maximumFractionDigits: dp });
 const cache = {};
-const fmt = (dp) => (cache[dp] = cache[dp] || nf(dp));
+const fmt = (dp) => { const l = locale(); const k = `${l}|${dp}`; return (cache[k] = cache[k] || nf(dp, l)); };
 
 export const isNum = (v) => v !== null && v !== undefined && v !== '' && !Number.isNaN(Number(v));
 export const num = (v, dp = 2) => (isNum(v) ? fmt(dp).format(Number(v)) : '—');
@@ -20,9 +23,9 @@ export function compact(v, prefix = '') {
   if (a >= 1e3) return `${prefix}${fmt(1).format(n / 1e3)}k`;
   return `${prefix}${fmt(2).format(n)}`;
 }
-export const date = (v) => (v ? dayjs(String(v).slice(0, 10)).format('DD MMM YYYY') : '—');
+export const date = (v) => (v ? dayjs(String(v).slice(0, 10)).format(dateFmt()) : '—');
 export const shortDate = (v) => (v ? dayjs(String(v).slice(0, 10)).format('DD MMM') : '—');
-export const dateTime = (v) => (v ? dayjs(v).format('DD MMM YYYY, HH:mm') : '—');
+export const dateTime = (v) => (v ? dayjs(v).format(`${dateFmt()}, HH:mm`) : '—');
 export const ago = (v) => {
   if (!v) return '';
   const s = (Date.now() - new Date(v).getTime()) / 1000;

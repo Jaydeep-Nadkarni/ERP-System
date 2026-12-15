@@ -1,6 +1,6 @@
 import { lazy, Suspense } from 'react';
 import { Navigate, Route, Routes } from 'react-router-dom';
-import { BarChart3, Boxes, ClipboardCheck, Factory, Share2, ShoppingCart, Target, Truck } from 'lucide-react';
+import { ArrowLeftRight, BarChart3, Boxes, ClipboardCheck, Factory, Share2, ShoppingCart, Target, Truck } from 'lucide-react';
 import { LoadingBlock } from '../../components/ui/Feedback';
 import { useAuth } from '../../context/AuthContext';
 import { PageHeader, NavTabs } from '../../components/ui/Layout';
@@ -14,6 +14,7 @@ import { InventoryDashboard } from '../inventory/Inventory';
 import { todayIso } from '../../utils/format';
 
 const Linkage = lazy(() => import('./Linkage'));
+const Compare = lazy(() => import('./Compare'));
 
 export default function Analytics() {
   const { can } = useAuth();
@@ -24,6 +25,7 @@ export default function Analytics() {
     any('dispatch.view') && { to: 'dispatch', label: 'Dispatch', icon: Truck },
     any('purchase.view') && { to: 'purchase', label: 'Purchase', icon: ShoppingCart },
     any('inventory.view') && { to: 'inventory', label: 'Inventory', icon: Boxes },
+    (any('production.view') || any('quality.view') || any('dispatch.view') || any('purchase.view') || can('finance.view')) && { to: 'compare', label: 'Compare periods', icon: ArrowLeftRight },
     (any('production.view') || any('quality.view') || can('dispatch.view') || can('inventory.view') || can('po.view')) && { to: 'linkage', label: 'Linkage', icon: Share2 },
     can('kpi.manage') && { to: 'kpis', label: 'Management KPIs', icon: Target },
   ].filter(Boolean);
@@ -39,6 +41,7 @@ export default function Analytics() {
         <Route path="dispatch" element={<DispatchDashboard />} />
         <Route path="purchase" element={<PurchaseDashboard />} />
         <Route path="inventory" element={<InventoryDashboard />} />
+        <Route path="compare" element={<Suspense fallback={<LoadingBlock />}><Compare /></Suspense>} />
         <Route path="linkage" element={<Suspense fallback={<LoadingBlock />}><Linkage /></Suspense>} />
         <Route path="kpis" element={<ResourcePage resource="management-kpis" rowLabel="KPI" newRowDefaults={{ periodStart: todayIso(), periodEnd: todayIso(), higherIsBetter: true }} columns={[
           { key: 'name', header: 'KPI', required: true, width: 200 }, { key: 'periodStart', header: 'From', type: 'date', required: true, width: 120 }, { key: 'periodEnd', header: 'To', type: 'date', required: true, width: 120 },

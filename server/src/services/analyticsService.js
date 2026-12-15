@@ -794,4 +794,4 @@ async function priceOverview() {
   });
 }
 
-module.exports = { management, production, quality, qualityExplore, finance, financeTotals, dispatch, purchase, inventory: inventoryAnalytics, hr: hrAnalytics, sqpdcm, priceSeries, priceOverview, inventoryAging };
+module.exports = { productionTotals, qualityTotals, dispatchTotals, purchaseTotals, consumptionTotals, management, production, quality, qualityExplore, finance, financeTotals, dispatch, purchase, inventory: inventoryAnalytics, hr: hrAnalytics, sqpdcm, priceSeries, priceOverview, inventoryAging };

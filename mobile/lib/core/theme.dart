@@ -146,7 +146,7 @@ ThemeData buildTheme(Palette p, Brightness b) {
     dividerTheme: DividerThemeData(color: dark ? Colors.white10 : const Color(0xFFEDEEE8), space: 1),
     pageTransitionsTheme: const PageTransitionsTheme(builders: {
       TargetPlatform.android: FadeForwardsPageTransitionsBuilder(),
-      TargetPlatform.iOS: CupertinoPageTransitionsBuilder(),
+      TargetPlatform.iOS: FadeForwardsPageTransitionsBuilder(),
     }),
   );
 }

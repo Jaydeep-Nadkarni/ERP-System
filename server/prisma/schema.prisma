@@ -891,6 +891,7 @@ model CustomerPOLine {
   po                CustomerPO           @relation(fields: [poId], references: [id], onDelete: Cascade)
   item              Item                 @relation(fields: [itemId], references: [id])
   productionEntries ProductionEntry[]
+  productionAllocations ProductionPoAllocation[]
   dispatchLines     DispatchLine[]
   adjustments       PoQtyAdjustment[]
   planLines         ProductionPlanLine[]
@@ -990,6 +991,7 @@ model ProductionEntry {
   mouldingType   MouldingType   @map("moulding_type")
   boxes          Int?
   poRef          String?        @map("po_ref") @db.VarChar(60) /// PO number as written when it is not in the order book
+  poAllocated    Boolean        @default(false) @map("po_allocated") /// true = PO quantities come from allocations (FIFO)
   status         ApprovalStatus @default(APPROVED)
   recordStatus   RecordStatus   @default(ACTIVE) @map("record_status")
   remarks        String?
@@ -1007,11 +1009,28 @@ model ProductionEntry {
   poLine      CustomerPOLine?     @relation(fields: [poLineId], references: [id])
   machine     Machine?            @relation(fields: [machineId], references: [id])
   inspections QualityInspection[]
+  allocations ProductionPoAllocation[]
 
   @@index([entryDate])
   @@index([itemId, entryDate])
   @@index([poLineId])
   @@map("production_entries")
+}
+
+/// How much of a production entry counts against each customer PO line (FIFO: oldest PO first).
+model ProductionPoAllocation {
+  id                Int      @id @default(autoincrement())
+  productionEntryId Int      @map("production_entry_id")
+  poLineId          Int      @map("po_line_id")
+  qty               Decimal  @db.Decimal(14, 3)
+  createdAt         DateTime @default(now()) @map("created_at")
+
+  entry  ProductionEntry @relation(fields: [productionEntryId], references: [id], onDelete: Cascade)
+  poLine CustomerPOLine  @relation(fields: [poLineId], references: [id])
+
+  @@index([productionEntryId])
+  @@index([poLineId])
+  @@map("production_po_allocations")
 }
 
 /// Finished-goods ledger per item (BR-50).

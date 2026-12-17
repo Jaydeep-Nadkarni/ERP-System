@@ -1,3 +1,4 @@
+import 'dart:typed_data';
 import 'dart:async';
 
 import 'package:dio/dio.dart';
@@ -80,6 +81,9 @@ class Api {
   Future<dynamic> post(String path, [Object? body, CancelToken? cancel]) async =>
       (await dio.post(path, data: body, cancelToken: cancel)).data;
   Future<dynamic> put(String path, [Object? body]) async => (await dio.put(path, data: body)).data;
+  /// Raw bytes (PDF downloads).
+  Future<Uint8List> bytes(String path, [Map<String, dynamic>? query]) async =>
+      Uint8List.fromList((await dio.get<List<int>>(path, queryParameters: _clean(query), options: Options(responseType: ResponseType.bytes))).data ?? const []);
   Future<dynamic> patch(String path, [Object? body]) async => (await dio.patch(path, data: body)).data;
   Future<dynamic> delete(String path, [Object? body]) async => (await dio.delete(path, data: body)).data;
 

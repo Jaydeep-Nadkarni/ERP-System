@@ -2,12 +2,12 @@ import { useEffect, useState } from 'react';
 import { Navigate, Route, Routes } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import dayjs from 'dayjs';
-import { BarChart3, Briefcase, CalendarCheck, ClipboardList, IndianRupee, Lock, Save, Users, Wallet } from 'lucide-react';
-import { OfficeStaff, Muster, LabourCost } from './LabourCost';
+import { BarChart3, Briefcase, CalendarCheck, ClipboardList, FileText, HardHat, IndianRupee, Lock, Save, Users, Wallet } from 'lucide-react';
+import { OfficeStaff, Muster, LabourCost, SalarySlips } from './LabourCost';
 import { get, post } from '../../services/api';
 import { useCan } from '../../context/AuthContext';
 import { useMut, exportUrl } from '../../hooks/useApi';
-import { PageHeader, NavTabs, Grid } from '../../components/ui/Layout';
+import { PageHeader, NavTabs, Grid, Segmented } from '../../components/ui/Layout';
 import { Card, StatCard } from '../../components/ui/Card';
 import { DataTable } from '../../components/data/DataTable';
 import { ResourcePage } from '../../components/data/ResourcePage';
@@ -50,7 +50,7 @@ export default function Hr() {
       <NavTabs items={[
         { to: 'employees', label: 'Workers', icon: Users }, { to: 'staff', label: 'Office staff', icon: Briefcase },
         ...(canAtt ? [{ to: 'attendance', label: 'Attendance', icon: CalendarCheck }, { to: 'muster', label: 'Monthly muster', icon: ClipboardList }] : []),
-        ...(canSalary ? [{ to: 'labour-cost', label: 'Labour cost', icon: IndianRupee }, { to: 'salary', label: 'Salary structures', icon: Wallet }, { to: 'wages', label: 'Wage estimate', icon: IndianRupee }] : []),
+        ...(canSalary ? [{ to: 'labour-cost', label: 'Labour cost', icon: IndianRupee }, { to: 'slips', label: 'Salary slips', icon: FileText }, { to: 'salary', label: 'Salary structures', icon: Wallet }, { to: 'wages', label: 'Wage estimate', icon: IndianRupee }] : []),
         { to: 'analytics', label: 'Analytics', icon: BarChart3 },
       ]} />
       <Routes>
@@ -60,6 +60,7 @@ export default function Hr() {
         <Route path="staff" element={<OfficeStaff />} />
         <Route path="muster" element={canAtt || canSalary ? <Muster /> : <Restricted />} />
         <Route path="labour-cost" element={canSalary ? <LabourCost /> : <Restricted />} />
+        <Route path="slips" element={canSalary ? <SalarySlips /> : <Restricted />} />
         <Route path="salary" element={canSalary ? <ResourcePage resource="salary-structures" rowLabel="salary structure" columns={SALARY_COLUMNS} newRowDefaults={{ rateUnit: 'PER_DAY', effectiveFrom: todayIso() }} /> : <Restricted />} />
         <Route path="wages" element={canSalary ? <Wages /> : <Restricted />} />
         <Route path="analytics" element={<HrDashboard />} />
@@ -73,39 +74,48 @@ const ATT = ['PRESENT', 'HALF_DAY', 'ABSENT', 'LEAVE', 'HOLIDAY', 'WEEKLY_OFF'];
 
 function Attendance() {
   const [d, setD] = useState(todayIso());
-  const q = useQuery({ queryKey: ['hr', 'attendance', d], queryFn: () => get('/hr/attendance/sheet', { date: d }) });
+  const [group, setGroup] = useState('labour');
+  const q = useQuery({ queryKey: ['hr', 'attendance', d, group], queryFn: () => get('/hr/attendance/sheet', { date: d, group }) });
+  const std = Number(q.data?.standardHours) || 10;
   const [rows, setRows] = useState([]);
-  useEffect(() => { if (q.data) setRows(q.data.map((r) => ({ ...r, hoursWorked: r.hoursWorked ?? '', otHours: r.otHours ?? '', outputQty: r.outputQty ?? '' }))); }, [q.data]);
+  useEffect(() => { if (q.data) setRows(q.data.rows.map((r) => ({ ...r, hoursWorked: r.hoursWorked ?? '', otHours: r.otHours ?? '', outputQty: r.outputQty ?? '' }))); }, [q.data]);
   const save = useMut((b) => post('/hr/attendance', b), { success: (r) => `Attendance saved for ${r.saved} employee(s)`, invalidate: [['hr']] });
   const setRow = (i, patch) => setRows(rows.map((r, j) => (j === i ? { ...r, ...patch, _dirty: true } : r)));
   const dirty = rows.filter((r) => r._dirty).length;
+  const hoursFor = (s) => (s === 'PRESENT' ? std : s === 'HALF_DAY' ? std / 2 : 0);
+  const staff = group === 'staff';
+  const marked = rows.filter((r) => r.status).length;
   return (
-    <Card noPad title="Daily attendance" subtitle="Status, overtime hours and output (for contract workers paid per kg / piece)"
-      actions={<><Input type="date" className="h-8 w-40" value={d} max={todayIso()} onChange={(e) => setD(e.target.value)} />
-        <Button size="sm" onClick={() => setRows(rows.map((r) => (r.status ? r : { ...r, status: 'PRESENT', hoursWorked: 8, _dirty: true })))}>Mark unmarked present</Button>
-        <Button size="sm" variant="primary" icon={Save} disabled={!dirty} loading={save.isPending} onClick={() => save.mutate({ date: d, rows: rows.filter((r) => r.status).map((r) => ({ employeeId: r.employeeId, status: r.status, hoursWorked: r.hoursWorked, otHours: r.otHours, outputQty: r.outputQty, remarks: r.remarks })) })}>Save{dirty ? ` (${dirty})` : ''}</Button></>}>
+    <Card noPad title={staff ? 'Office staff attendance' : 'Labour attendance'} subtitle={`${staff ? 'White-collar staff' : 'Workers and contract labour'} · normal shift ${std} h (Present = ${std} h, Half day = ${std / 2} h) · ${marked}/${rows.length} marked`}
+      actions={<>
+        <Segmented value={group} onChange={(g) => { if (dirty && !window.confirm('Unsaved attendance changes will be lost. Switch sheet?')) return; setGroup(g); }}
+          options={[{ value: 'labour', label: <span className="inline-flex items-center gap-1"><HardHat className="size-3.5" />Labour</span> }, { value: 'staff', label: <span className="inline-flex items-center gap-1"><Briefcase className="size-3.5" />Office staff</span> }]} />
+        <Input type="date" className="h-8 w-44" value={d} max={todayIso()} onChange={(e) => setD(e.target.value)} />
+        <Button size="sm" onClick={() => setRows(rows.map((r) => (r.status ? r : { ...r, status: 'PRESENT', hoursWorked: std, _dirty: true })))}>Mark unmarked present</Button>
+        <Button size="sm" variant="primary" icon={Save} disabled={!dirty} loading={save.isPending} onClick={() => save.mutate({ date: d, rows: rows.filter((r) => r.status).map((r) => ({ employeeId: r.employeeId, status: r.status, hoursWorked: r.hoursWorked, otHours: r.otHours, outputQty: r.outputQty, remarks: r.remarks })) })}>Save ({dirty})</Button>
+      </>}>
       {q.isLoading ? <LoadingBlock /> : q.isError ? <ErrorState error={q.error} /> : (
         <div className="overflow-x-auto">
           <table className="w-full text-[13px]">
-            <thead><tr className="table-head"><th className="px-3 py-2">Employee</th><th className="px-2">Designation</th><th className="px-2">Type</th><th className="px-2">Status</th><th className="w-24 px-2 text-right">Hours</th><th className="w-24 px-2 text-right">OT hrs</th><th className="w-28 px-2 text-right">Output (kg/pcs)</th></tr></thead>
+            <thead><tr className="table-head"><th className="px-3 py-2">Employee</th><th className="px-2">Designation</th>{!staff && <th className="px-2">Type</th>}<th className="px-2">Status</th><th className="w-24 px-2 text-right">Hours</th><th className="w-24 px-2 text-right">OT hrs</th>{!staff && <th className="w-28 px-2 text-right">Output (kg/pcs)</th>}</tr></thead>
             <tbody>
               {rows.map((r, i) => (
                 <tr key={r.employeeId} className={`border-b border-slate-100 dark:border-slate-800 ${r._dirty ? 'bg-amber-50/50 dark:bg-amber-950/20' : ''}`}>
                   <td className="px-3 py-1.5"><div className="font-medium">{r.name}</div><div className="text-[11px] text-slate-400">{r.employeeCode}</div></td>
-                  <td className="px-2">{r.designation}</td><td className="px-2 text-slate-500">{r.reportType}</td>
+                  <td className="px-2">{r.designation}</td>{!staff && <td className="px-2 text-slate-500">{r.reportType}</td>}
                   <td className="px-2 py-1">
                     <div className="flex flex-wrap gap-1">
-                      {ATT.slice(0, 4).map((s) => <button key={s} type="button" onClick={() => setRow(i, { status: s, hoursWorked: s === 'PRESENT' ? 8 : s === 'HALF_DAY' ? 4 : 0 })} className={`rounded-md px-2 py-0.5 text-[11px] font-semibold ring-1 ring-inset ${r.status === s ? 'bg-brand-700 text-white ring-brand-700' : 'text-slate-600 ring-slate-200 hover:bg-slate-50 dark:text-slate-300 dark:ring-slate-700'}`}>{s.replace('_', ' ').toLowerCase()}</button>)}
+                      {ATT.slice(0, 4).map((s) => <button key={s} type="button" onClick={() => setRow(i, { status: s, hoursWorked: hoursFor(s) })} className={`rounded-md px-2 py-0.5 text-[11px] font-semibold ring-1 ring-inset ${r.status === s ? 'bg-brand-700 text-white ring-brand-700' : 'text-slate-600 ring-slate-200 hover:bg-slate-50 dark:text-slate-300 dark:ring-slate-700'}`}>{s.replace('_', ' ')}</button>)}
                     </div>
                   </td>
-                  <td className="px-2 py-1"><input className="input h-7 text-right" value={r.hoursWorked} onChange={(e) => setRow(i, { hoursWorked: e.target.value })} /></td>
+                  <td className="px-2 py-1"><input className="input h-7 text-right" placeholder={r.status ? '' : String(std)} value={r.hoursWorked} onChange={(e) => setRow(i, { hoursWorked: e.target.value })} /></td>
                   <td className="px-2 py-1"><input className="input h-7 text-right" value={r.otHours} onChange={(e) => setRow(i, { otHours: e.target.value })} /></td>
-                  <td className="px-2 py-1"><input className="input h-7 text-right" disabled={!String(r.reportType || '').startsWith('contract')} value={r.outputQty} onChange={(e) => setRow(i, { outputQty: e.target.value })} /></td>
+                  {!staff && <td className="px-2 py-1"><input className="input h-7 text-right" disabled={!String(r.reportType || '').startsWith('contract')} value={r.outputQty} onChange={(e) => setRow(i, { outputQty: e.target.value })} /></td>}
                 </tr>
               ))}
             </tbody>
           </table>
-          {rows.length === 0 && <EmptyState title="No active employees" />}
+          {rows.length === 0 && <EmptyState title={staff ? 'No active office staff' : 'No active workers'} message={staff ? 'Add white-collar staff under HR → Office staff.' : undefined} />}
         </div>
       )}
     </Card>

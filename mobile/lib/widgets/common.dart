@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:intl/intl.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 import 'package:provider/provider.dart';
@@ -498,21 +499,70 @@ class PickerField extends StatelessWidget {
       );
 }
 
+/// Date with one-tap Today / Yesterday, ‹ › to step a day, and a full calendar on tap.
 class DateField extends StatelessWidget {
   final String label;
   final DateTime value;
   final ValueChanged<DateTime> onChanged;
   final DateTime? last;
-  const DateField({super.key, required this.label, required this.value, required this.onChanged, this.last});
+  final bool quick;
+  const DateField({super.key, required this.label, required this.value, required this.onChanged, this.last, this.quick = true});
+
+  DateTime get _max => last ?? DateTime.now().add(const Duration(days: 3650));
+  bool _ok(DateTime d) => !DateTime(d.year, d.month, d.day).isAfter(DateTime(_max.year, _max.month, _max.day)) && d.isAfter(DateTime(2015));
+
+  Future<void> _open(BuildContext context) async {
+    tap(context);
+    final d = await showDatePicker(
+      context: context, initialDate: value.isAfter(_max) ? _max : value, firstDate: DateTime(2015), lastDate: _max,
+      helpText: label, initialEntryMode: DatePickerEntryMode.calendar,
+    );
+    if (d != null) onChanged(d);
+  }
+
   @override
-  Widget build(BuildContext context) => InkWell(
-        borderRadius: BorderRadius.circular(12),
-        onTap: () async {
-          final d = await showDatePicker(context: context, initialDate: value, firstDate: DateTime(2020), lastDate: last ?? DateTime.now().add(const Duration(days: 365)));
-          if (d != null) onChanged(d);
-        },
-        child: InputDecorator(decoration: InputDecoration(labelText: label, prefixIcon: const Icon(Icons.event_outlined)), child: Text(date(iso(value)))),
-      );
+  Widget build(BuildContext context) {
+    final now = DateTime.now();
+    final today = DateTime(now.year, now.month, now.day);
+    final v = DateTime(value.year, value.month, value.day);
+    final prev = v.subtract(const Duration(days: 1)), next = v.add(const Duration(days: 1));
+    final rel = v == today ? 'Today' : v == today.subtract(const Duration(days: 1)) ? 'Yesterday' : DateFormat('EEEE').format(v);
+    return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      InputDecorator(
+        decoration: InputDecoration(labelText: label, prefixIcon: const Icon(Icons.event_rounded), contentPadding: const EdgeInsets.fromLTRB(0, 6, 4, 6)),
+        child: Row(children: [
+          Expanded(
+            child: InkWell(
+              borderRadius: BorderRadius.circular(8),
+              onTap: () => _open(context),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(vertical: 6),
+                child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
+                  Text(DateFormat('dd MMM yyyy').format(v), style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 16)),
+                  Text(rel, style: TextStyle(fontSize: 11.5, color: context.cs.onSurfaceVariant)),
+                ]),
+              ),
+            ),
+          ),
+          IconButton(visualDensity: VisualDensity.compact, tooltip: 'Previous day', icon: const Icon(Icons.chevron_left_rounded), onPressed: _ok(prev) ? () { tap(context); onChanged(prev); } : null),
+          IconButton(visualDensity: VisualDensity.compact, tooltip: 'Next day', icon: const Icon(Icons.chevron_right_rounded), onPressed: _ok(next) ? () { tap(context); onChanged(next); } : null),
+          IconButton(visualDensity: VisualDensity.compact, tooltip: 'Calendar', icon: Icon(Icons.calendar_month_rounded, color: context.cs.primary), onPressed: () => _open(context)),
+        ]),
+      ),
+      if (quick)
+        Padding(
+          padding: const EdgeInsets.only(top: 6),
+          child: Wrap(spacing: 6, children: [
+            for (final q in [('Today', today), ('Yesterday', today.subtract(const Duration(days: 1))), ('2 days ago', today.subtract(const Duration(days: 2)))])
+              if (_ok(q.$2))
+                ChoiceChip(
+                  visualDensity: VisualDensity.compact, showCheckmark: false, label: Text(q.$1, style: const TextStyle(fontSize: 12.5)),
+                  selected: v == q.$2, onSelected: (_) { tap(context); onChanged(q.$2); },
+                ),
+          ]),
+        ),
+    ]);
+  }
 }
 
 Future<String?> askReason(BuildContext context, {required String title, String action = 'Delete', String? message}) {

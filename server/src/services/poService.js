@@ -401,11 +401,19 @@ async function getPO(id) {
     include: { dispatch: { select: { id: true, dispatchNo: true, dispatchDate: true, vehicleNo: true, invoiceNo: true, status: true, deliveryStatus: true } } },
     orderBy: { dispatch: { dispatchDate: 'asc' } },
   });
-  const production = await prisma.productionEntry.findMany({
-    where: { poLineId: { in: po.lines.map((l) => l.id) } },
-    select: { id: true, entryNo: true, entryDate: true, qty: true, weight: true, status: true, recordStatus: true, poLineId: true, heat: { select: { heatNo: true } } },
+  const lineIds = po.lines.map((l) => l.id);
+  const productionRaw = await prisma.productionEntry.findMany({
+    where: { OR: [{ poAllocated: false, poLineId: { in: lineIds } }, { poAllocated: true, allocations: { some: { poLineId: { in: lineIds } } } }] },
+    select: {
+      id: true, entryNo: true, entryDate: true, qty: true, weight: true, unitWeight: true, status: true, recordStatus: true, poLineId: true, poAllocated: true,
+      heat: { select: { heatNo: true } }, allocations: { where: { poLineId: { in: lineIds } }, select: { poLineId: true, qty: true } },
+    },
     orderBy: { entryDate: 'asc' },
   });
+  // one row per (entry, PO line): FIFO entries can be split over several lines — show the share counted for that line
+  const production = productionRaw.flatMap((e) => (e.poAllocated
+    ? e.allocations.map((a) => ({ ...e, allocations: undefined, poLineId: a.poLineId, qty: a.qty, weight: D(a.qty).times(e.unitWeight), entryQty: e.qty, split: !D(a.qty).eq(e.qty) }))
+    : [{ ...e, allocations: undefined, entryQty: e.qty, split: false }]));
   const lines = po.lines.map((l) => {
     const p = progById.get(l.id) || {};
     const lineBatches = batches.filter((b) => b.poLineId === l.id).map((b) => {
@@ -467,8 +475,10 @@ async function openLinesForPicker({ customerId, itemId, search, forProduction } 
   return rows
     .filter((r) => r.lineState === 'ACTIVE' && r.poState === 'ACTIVE')
     .filter((r) => (forProduction ? r.pendingProductionQty > 0 : r.pendingCustomerQty > 0))
-    // most urgent first: earliest committed date, then oldest PO
-    .sort((a, b) => String(a.committedDate || '9999').localeCompare(String(b.committedDate || '9999')) || String(a.poDate).localeCompare(String(b.poDate)))
+    // production: FIFO — oldest PO first (same order the server allocates in); dispatch: most urgent committed date first
+    .sort((a, b) => (forProduction
+      ? String(a.poDate).localeCompare(String(b.poDate)) || String(a.committedDate || '9999').localeCompare(String(b.committedDate || '9999')) || a.poLineId - b.poLineId
+      : String(a.committedDate || '9999').localeCompare(String(b.committedDate || '9999')) || String(a.poDate).localeCompare(String(b.poDate))))
     .slice(0, 200)
     .map((r) => ({
       id: r.poLineId, label: `${r.poNumber} · ${r.itemName}`, poNumber: r.poNumber, itemName: r.itemName, customerName: r.customerName,

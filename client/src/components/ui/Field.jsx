@@ -1,6 +1,7 @@
 import { forwardRef } from 'react';
 import clsx from 'clsx';
 import { Lock, Sparkles } from 'lucide-react';
+import { DatePicker } from './DatePicker';
 
 /** Label + control + hint/error. `auto` marks values filled from master data. */
 export function Field({ label, error, hint, required, auto, readOnly, className, children, htmlFor }) {
@@ -21,6 +22,12 @@ export function Field({ label, error, hint, required, auto, readOnly, className,
 }
 
 export const Input = forwardRef(function Input({ className, invalid, readOnly, suffix, ...rest }, ref) {
+  // Every date / month field in the app gets the calendar picker (typing still works: 16/12, t, y, ↑↓).
+  if (rest.type === 'date' || rest.type === 'month') {
+    const { type, value, onChange, min, max, disabled, required, placeholder, id, name, autoFocus, title } = rest;
+    return <DatePicker mode={type} value={value} onChange={onChange} min={min} max={max} disabled={disabled} readOnly={readOnly} required={required}
+      placeholder={placeholder} id={id} name={name} autoFocus={autoFocus} title={title} invalid={invalid} className={className} />;
+  }
   if (suffix) {
     return (
       <div className="relative">

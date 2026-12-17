@@ -70,7 +70,10 @@ function PoList() {
             { key: 'customerName', header: 'Customer' }, { key: 'poDate', header: 'PO date', cell: (r) => date(r.poDate) },
             { key: 'lines', header: 'Lines', align: 'right' },
             { key: 'orderQty', header: 'Ordered', align: 'right', cell: (r) => num(r.orderQty, 0) },
-            { key: 'progress', header: 'Dispatched', sortable: false, cell: (r) => <div className="flex w-36 items-center gap-2"><Progress value={r.dispatchedQty} max={r.orderQty} tone={r.dispatchedQty >= r.orderQty ? 'success' : 'brand'} /><span className="tabular w-10 text-right text-[11px] text-slate-500">{r.orderQty ? Math.round((r.dispatchedQty / r.orderQty) * 100) : 0}%</span></div> },
+            { key: 'producedQty', header: 'Produced', align: 'right', cell: (r) => num(r.producedQty, 0) },
+            { key: 'producedQtyPct', header: 'Production %', sortable: true, accessor: (r) => (r.orderQty ? (r.producedQty / r.orderQty) * 100 : 0), cell: (r) => <div className="flex w-36 items-center gap-2"><Progress value={r.producedQty} max={r.orderQty} tone={r.producedQty >= r.orderQty ? 'success' : 'violet'} /><span className="tabular w-10 text-right text-[11px] text-slate-500">{r.orderQty ? Math.round((r.producedQty / r.orderQty) * 100) : 0}%</span></div> },
+            { key: 'dispatchedQty', header: 'Dispatched', align: 'right', cell: (r) => num(r.dispatchedQty, 0) },
+            { key: 'dispatchedQtyPct', header: 'Dispatch %', sortable: true, accessor: (r) => (r.orderQty ? (r.dispatchedQty / r.orderQty) * 100 : 0), cell: (r) => <div className="flex w-36 items-center gap-2"><Progress value={r.dispatchedQty} max={r.orderQty} tone={r.dispatchedQty >= r.orderQty ? 'success' : 'brand'} /><span className="tabular w-10 text-right text-[11px] text-slate-500">{r.orderQty ? Math.round((r.dispatchedQty / r.orderQty) * 100) : 0}%</span></div> },
             { key: 'pendingCustomerQty', header: 'Pending', align: 'right', cell: (r) => num(r.pendingCustomerQty, 0) },
             { key: 'totalWeight', header: 'Total wt', align: 'right', cell: (r) => kg(r.totalWeight, 0) },
             { key: 'earliestCommitted', header: 'Committed', cell: (r) => date(r.earliestCommitted) },
@@ -81,6 +84,11 @@ function PoList() {
     </div>
   );
 }
+
+const PctCell = ({ v, of, tone }) => {
+  const p = of ? Math.round((v / of) * 100) : 0;
+  return <div className="ml-auto flex w-28 items-center gap-1.5"><Progress value={v} max={of} tone={v >= of ? 'success' : tone} /><span className="tabular w-9 text-right text-[11px] font-semibold text-slate-600 dark:text-slate-300">{p}%</span></div>;
+};
 
 function PoBook() {
   const navigate = useNavigate();
@@ -102,7 +110,9 @@ function PoBook() {
           { key: 'poPrice', header: 'PO_PRICE', align: 'right', cell: (r) => num(r.poPrice, 2) },
           { key: 'orderQty', header: 'ORDER_QTY', align: 'right', cell: (r) => num(r.orderQty, 0), footer: (rows) => num(rows.reduce((a, r) => a + r.orderQty, 0), 0) },
           { key: 'producedQty', header: 'PRODUCED', align: 'right', cell: (r) => num(r.producedQty, 0), footer: (rows) => num(rows.reduce((a, r) => a + r.producedQty, 0), 0) },
+          { key: 'productionPct', header: 'PRODUCTION %', align: 'right', accessor: (r) => (r.orderQty ? (r.producedQty / r.orderQty) * 100 : 0), cell: (r) => <PctCell v={r.producedQty} of={r.orderQty} tone="violet" />, footer: (rows) => { const o = rows.reduce((a, r) => a + r.orderQty, 0); return o ? `${Math.round((rows.reduce((a, r) => a + Math.min(r.producedQty, r.orderQty), 0) / o) * 100)}%` : '—'; } },
           { key: 'dispatchedQty', header: 'DISPATCHED', align: 'right', cell: (r) => num(r.dispatchedQty, 0), footer: (rows) => num(rows.reduce((a, r) => a + r.dispatchedQty, 0), 0) },
+          { key: 'dispatchPct', header: 'DISPATCH %', align: 'right', accessor: (r) => (r.orderQty ? (r.dispatchedQty / r.orderQty) * 100 : 0), cell: (r) => <PctCell v={r.dispatchedQty} of={r.orderQty} tone="brand" />, footer: (rows) => { const o = rows.reduce((a, r) => a + r.orderQty, 0); return o ? `${Math.round((rows.reduce((a, r) => a + Math.min(r.dispatchedQty, r.orderQty), 0) / o) * 100)}%` : '—'; } },
           { key: 'pendingCustomerQty', header: 'PENDING QTY (CUSTOMER)', align: 'right', cell: (r) => num(r.pendingCustomerQty, 0), footer: (rows) => num(rows.reduce((a, r) => a + r.pendingCustomerQty, 0), 0) },
           { key: 'pendingProductionQty', header: 'PENDING QTY (PRODUCTION)', align: 'right', cell: (r) => num(r.pendingProductionQty, 0), footer: (rows) => num(rows.reduce((a, r) => a + r.pendingProductionQty, 0), 0) },
           { key: 'pendingProductionWeight', header: 'PENDING WT (PRODUCTION)', align: 'right', cell: (r) => num(r.pendingProductionWeight, 1), footer: (rows) => num(rows.reduce((a, r) => a + r.pendingProductionWeight, 0), 0) },

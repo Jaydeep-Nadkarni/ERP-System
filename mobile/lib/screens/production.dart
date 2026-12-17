@@ -7,6 +7,7 @@ import '../core/format.dart';
 import '../core/theme.dart';
 import '../widgets/charts.dart';
 import '../widgets/common.dart';
+import '../widgets/heat.dart';
 
 class ProductionScreen extends StatelessWidget {
   final bool root;
@@ -161,6 +162,16 @@ void showEntry(BuildContext context, Map<String, dynamic> r, VoidCallback reload
         InfoRow('Good casting weight', kg(s['goodCastingWeight'], 2), bold: true),
         InfoRow('Rejection', pct(s['rejectionPct'], 2)),
         const SizedBox(height: 18),
+        if (r['recordStatus'] == 'ACTIVE' && (auth.can('production.entry.edit') || (r['createdById'] == auth.user?.id && r['status'] == 'PENDING'))) ...[
+          OutlinedButton.icon(
+            icon: const Icon(Icons.edit_outlined), label: const Text('Edit / correct entry'),
+            onPressed: () async {
+              final ok = await Navigator.push<bool>(ctx, MaterialPageRoute(builder: (_) => EditEntryForm(entry: r)));
+              if (ok == true) { if (ctx.mounted) Navigator.pop(ctx); reload(); }
+            },
+          ),
+          const SizedBox(height: 10),
+        ],
         if (r['recordStatus'] == 'ACTIVE' && r['status'] == 'PENDING' && auth.can('production.entry.approve'))
           Row(children: [
             Expanded(child: OutlinedButton.icon(icon: const Icon(Icons.close), label: const Text('Reject'), onPressed: () => _decide(ctx, r, false, reload))),
@@ -211,7 +222,7 @@ class _EntryFormState extends State<EntryForm> {
   Option? item;
   Map<String, dynamic>? ctx;
   DateTime day = DateTime.now();
-  final heat = TextEditingController();
+  final heat = TextEditingController(); // only the -NN sequence
   final poured = TextEditingController();
   bool busy = false;
 
@@ -242,7 +253,7 @@ class _EntryFormState extends State<EntryForm> {
         const SizedBox(height: 12),
         DateField(label: 'Date', value: day, last: DateTime.now(), onChanged: (d) => setState(() => day = d)),
         const SizedBox(height: 12),
-        TextField(controller: heat, textCapitalization: TextCapitalization.characters, decoration: const InputDecoration(labelText: 'Heat number', prefixIcon: Icon(Icons.local_fire_department_outlined)), onChanged: (_) => setState(() {})),
+        HeatSeqField(date: day, controller: heat, onChanged: () => setState(() {})),
         const SizedBox(height: 12),
         TextField(controller: poured, keyboardType: const TextInputType.numberWithOptions(decimal: true), decoration: const InputDecoration(labelText: 'Quantity poured (boxes)', prefixIcon: Icon(Icons.view_in_ar_outlined)), onChanged: (_) => setState(() {})),
         const SizedBox(height: 18),
@@ -265,7 +276,8 @@ class _EntryFormState extends State<EntryForm> {
                     InfoRow('Total weight', kg((boxW + rr) * p, 2), bold: true),
                     InfoRow('Good casting weight (before QC)', kg(castings * uw, 2)),
                     InfoRow('MM / HM', ctx!['mouldingType']?.toString() ?? '—'),
-                    if ((ctx!['openPoLines'] as List?)?.isNotEmpty == true) InfoRow('Will link to PO', (ctx!['openPoLines'] as List).first['poNumber']?.toString() ?? '—'),
+                    InfoRow('Heat number', heatNo(day, heat.text).isEmpty ? '—' : heatNo(day, heat.text), bold: true),
+                    FifoPreview(openLines: ctx!['openPoLines'] as List?, castings: castings),
                   ]),
                 ),
         ),
@@ -276,10 +288,99 @@ class _EntryFormState extends State<EntryForm> {
           onPressed: !ready || busy ? null : () async {
             setState(() => busy = true);
             try {
-              final r = await Api.i.post('/production/entries', {'entryDate': iso(day), 'itemId': item!.value, 'heatNo': heat.text.trim(), 'qtyPoured': poured.text.trim()});
+              final r = await Api.i.post('/production/entries', {'entryDate': iso(day), 'itemId': item!.value, 'heatSeq': heat.text.trim(), 'qtyPoured': poured.text.trim()});
               if (context.mounted) { toast(context, 'Saved ${r['entryNo'] ?? ''}'); Navigator.pop(context, true); }
             } catch (e) {
               if (context.mounted) toast(context, errorText(e), error: true);
+            }
+            if (mounted) setState(() => busy = false);
+          },
+        ),
+      ]),
+    );
+  }
+}
+
+/// Correct a saved entry (date, heat, qty poured, remarks; item when nothing is inspected yet). Reason required — audited.
+class EditEntryForm extends StatefulWidget {
+  final Map<String, dynamic> entry;
+  const EditEntryForm({super.key, required this.entry});
+  @override
+  State<EditEntryForm> createState() => _EditEntryFormState();
+}
+
+class _EditEntryFormState extends State<EditEntryForm> {
+  late Option? item;
+  late DateTime day;
+  final heat = TextEditingController();
+  final poured = TextEditingController();
+  final remarks = TextEditingController();
+  final reason = TextEditingController();
+  Map<String, dynamic>? ctx;
+  bool busy = false;
+
+  Map<String, dynamic> get e => widget.entry;
+  bool get inspected => ((e['inspections'] as List?) ?? const []).isNotEmpty;
+
+  @override
+  void initState() {
+    super.initState();
+    item = e['item'] == null ? null : Option(e['item']['id'] as int, e['item']['name'].toString());
+    day = DateTime.tryParse(e['entryDate'].toString()) ?? DateTime.now();
+    final h = e['heat']?['heatNo']?.toString() ?? '';
+    final m = RegExp(r'-(\d{1,3})$').firstMatch(h);
+    heat.text = m?.group(1) ?? '';
+    final q = d0(e['qtyPoured'] ?? e['sheet']?['qtyPoured']);
+    poured.text = q == q.roundToDouble() ? q.toInt().toString() : q.toString();
+    remarks.text = e['remarks']?.toString() ?? '';
+    _loadItem();
+  }
+
+  Future<void> _loadItem() async {
+    if (item == null) return;
+    try {
+      final r = await Api.i.get('/lookups/items/${item!.value}');
+      if (mounted) setState(() => ctx = Map<String, dynamic>.from(r));
+    } catch (_) {}
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final p = d0(poured.text);
+    final qpb = d0(ctx?['qtyPerBox']);
+    final ready = item != null && heat.text.trim().isNotEmpty && p > 0 && reason.text.trim().length >= 3;
+    return Scaffold(
+      appBar: AppBar(title: Text('Edit ${e['entryNo'] ?? 'entry'}')),
+      body: ListView(padding: const EdgeInsets.all(16), children: [
+        if (inspected)
+          Padding(padding: const EdgeInsets.only(bottom: 10), child: Pill('Inspected — item cannot be changed', color: warn, icon: Icons.lock_outline)),
+        IgnorePointer(ignoring: inspected, child: Opacity(opacity: inspected ? 0.6 : 1, child: PickerField(label: 'Item', source: 'items', value: item, onChanged: (o) { setState(() { item = o; ctx = null; }); _loadItem(); }, icon: Icons.category_outlined))),
+        const SizedBox(height: 12),
+        DateField(label: 'Date', value: day, last: DateTime.now(), onChanged: (d) => setState(() => day = d)),
+        const SizedBox(height: 12),
+        HeatSeqField(date: day, controller: heat, onChanged: () => setState(() {})),
+        const SizedBox(height: 12),
+        TextField(controller: poured, keyboardType: const TextInputType.numberWithOptions(decimal: true), decoration: InputDecoration(labelText: 'Quantity poured (boxes)', prefixIcon: const Icon(Icons.view_in_ar_outlined), helperText: qpb > 0 ? '= ${num0(p * qpb)} castings' : null), onChanged: (_) => setState(() {})),
+        const SizedBox(height: 12),
+        TextField(controller: remarks, decoration: const InputDecoration(labelText: 'Remarks', prefixIcon: Icon(Icons.notes_outlined))),
+        const SizedBox(height: 12),
+        TextField(controller: reason, decoration: const InputDecoration(labelText: 'Reason for correction (required)', prefixIcon: Icon(Icons.history_edu_outlined)), onChanged: (_) => setState(() {})),
+        const SizedBox(height: 8),
+        Text('Stock, PO allocation (FIFO) and inspections are adjusted automatically. The change is kept in the audit log.', style: TextStyle(fontSize: 12, color: context.cs.onSurfaceVariant)),
+        const SizedBox(height: 18),
+        FilledButton.icon(
+          icon: busy ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white)) : const Icon(Icons.save_outlined),
+          label: const Text('Save correction'),
+          onPressed: !ready || busy ? null : () async {
+            setState(() => busy = true);
+            try {
+              await Api.i.put('/production/entries/${e['id']}', {
+                'entryDate': iso(day), if (!inspected) 'itemId': item!.value, 'heatSeq': heat.text.trim(),
+                'qtyPoured': poured.text.trim(), 'remarks': remarks.text.trim(), 'reason': reason.text.trim(),
+              });
+              if (context.mounted) { toast(context, 'Entry corrected'); Navigator.pop(context, true); }
+            } catch (err) {
+              if (context.mounted) toast(context, errorText(err), error: true);
             }
             if (mounted) setState(() => busy = false);
           },

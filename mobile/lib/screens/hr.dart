@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
+import 'package:printing/printing.dart';
 import 'package:provider/provider.dart';
 
 import '../core/api.dart';
@@ -18,8 +19,11 @@ class HrScreen extends StatelessWidget {
   Widget build(BuildContext context) {
     final a = context.watch<Auth>();
     final tabs = <(String, Widget)>[
+      if (a.can('hr.attendance.manage')) ('Labour attendance', const _Attendance(group: 'labour')),
+      if (a.can('hr.attendance.manage')) ('Staff attendance', const _Attendance(group: 'staff')),
       ('Office staff', const _Staff()),
       if (a.can('hr.attendance.manage', 'hr.salary.view')) ('Monthly muster', const _Muster()),
+      if (a.can('hr.salary.view')) ('Salary slips', const _Slips()),
       if (a.can('hr.salary.view')) ('Labour cost', const _LabourCost()),
     ];
     return DefaultTabController(
@@ -232,6 +236,7 @@ class _MusterState extends State<_Muster> {
   int k = 0;
   final edits = <int, Map<String, String>>{};
   bool busy = false;
+  String group = '';
 
   String _v(Map r, String key) => edits[r['employeeId']]?[key] ?? (r[key] == null ? '' : num0(r[key], 2).replaceAll(',', ''));
   void _set(Map r, String key, String v) => setState(() => (edits[r['employeeId'] as int] ??= {})[key] = v);
@@ -249,9 +254,15 @@ class _MusterState extends State<_Muster> {
           reloadKey: '${ym(month)}$k',
           load: () => Api.i.get('/hr/muster', {'month': ym(month)}),
           builder: (context, d, reload) {
-            final rows = (d['rows'] as List).cast<Map>();
+            final rows = (d['rows'] as List).cast<Map>().where((r) => group == '' || (group == 'staff') == (r['category'] == 'OFFICE_STAFF')).toList();
             return ListView(padding: const EdgeInsets.fromLTRB(16, 8, 16, 100), children: [
               MonthBar(month: month, onChanged: (m) => setState(() { month = m; edits.clear(); })),
+              SegmentedButton<String>(
+                segments: const [ButtonSegment(value: '', label: Text('Everyone')), ButtonSegment(value: 'labour', label: Text('Labour')), ButtonSegment(value: 'staff', label: Text('Office staff'))],
+                selected: {group}, showSelectedIcon: false,
+                onSelectionChanged: (v) => setState(() => group = v.first),
+              ),
+              const SizedBox(height: 8),
               Text('Days, OT, output and incentive per person. Blank days = full month for staff / ${d['standardDays']} assumed days for workers.',
                   style: TextStyle(fontSize: 12, color: context.cs.onSurfaceVariant)),
               const SizedBox(height: 10),
@@ -311,6 +322,222 @@ class _MusterState extends State<_Muster> {
     }
     if (mounted) setState(() => busy = false);
   }
+}
+
+// ───────────────────────── daily attendance (separate sheets: labour / office staff) ─────────────────────────
+
+const _attStatus = {'PRESENT': 'Present', 'HALF_DAY': 'Half day', 'ABSENT': 'Absent', 'LEAVE': 'Leave'};
+const _attColor = {'PRESENT': good, 'HALF_DAY': warn, 'ABSENT': bad, 'LEAVE': info};
+
+class _Attendance extends StatefulWidget {
+  final String group; // labour | staff
+  const _Attendance({required this.group});
+  @override
+  State<_Attendance> createState() => _AttendanceState();
+}
+
+class _AttendanceState extends State<_Attendance> with AutomaticKeepAliveClientMixin {
+  DateTime day = DateTime.now();
+  int k = 0;
+  final edits = <int, Map<String, dynamic>>{};
+  bool busy = false;
+  double std = 10;
+
+  @override
+  bool get wantKeepAlive => true;
+
+  dynamic _v(Map r, String key) => edits[r['employeeId']]?.containsKey(key) == true ? edits[r['employeeId']]![key] : r[key];
+  void _set(Map r, Map<String, dynamic> patch) => setState(() => (edits[r['employeeId'] as int] ??= {}).addAll(patch));
+  double _hoursFor(String s) => s == 'PRESENT' ? std : s == 'HALF_DAY' ? std / 2 : 0;
+  String _fmt(dynamic v) => v == null || v == '' ? '' : (d0(v) == d0(v).roundToDouble() ? d0(v).toInt().toString() : d0(v).toString());
+
+  @override
+  Widget build(BuildContext context) {
+    super.build(context);
+    final staff = widget.group == 'staff';
+    return Scaffold(
+      floatingActionButton: edits.isEmpty
+          ? null
+          : FloatingActionButton.extended(
+              heroTag: 'att-fab-${widget.group}', icon: busy ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2)) : const Icon(Icons.save_rounded),
+              label: Text('Save ${edits.length}'),
+              onPressed: busy ? null : _save,
+            ),
+      body: AsyncView(
+        reloadKey: '${iso(day)}-$k',
+        load: () => Api.i.get('/hr/attendance/sheet', {'date': iso(day), 'group': widget.group}),
+        builder: (context, d, reload) {
+          std = d0(d['standardHours']) > 0 ? d0(d['standardHours']) : 10;
+          final rows = (d['rows'] as List).cast<Map>();
+          final marked = rows.where((r) => _v(r, 'status') != null).length;
+          return ListView(padding: const EdgeInsets.fromLTRB(16, 8, 16, 100), children: [
+            DateField(label: staff ? 'Office staff attendance — date' : 'Labour attendance — date', value: day, last: DateTime.now(), onChanged: (x) {
+              if (edits.isNotEmpty) toast(context, 'Unsaved changes discarded');
+              setState(() { day = x; edits.clear(); });
+            }),
+            const SizedBox(height: 8),
+            Row(children: [
+              Expanded(child: Text('$marked of ${rows.length} marked · shift $std h (half day ${std / 2} h)', style: TextStyle(fontSize: 12, color: context.cs.onSurfaceVariant))),
+              TextButton.icon(
+                icon: const Icon(Icons.done_all_rounded, size: 18), label: const Text('All present'),
+                onPressed: () { for (final r in rows) { if (_v(r, 'status') == null) _set(r, {'status': 'PRESENT', 'hoursWorked': std}); } },
+              ),
+            ]),
+            if (rows.isEmpty) EmptyView(title: staff ? 'No active office staff' : 'No active workers', icon: Icons.people_outline),
+            for (final r in rows)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 10),
+                child: Card(
+                  color: edits.containsKey(r['employeeId']) ? warn.withValues(alpha: 0.08) : null,
+                  child: Padding(
+                    padding: const EdgeInsets.all(12),
+                    child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                      Row(children: [
+                        Expanded(child: Text(r['name'].toString(), style: const TextStyle(fontWeight: FontWeight.w700))),
+                        Text(r['employeeCode']?.toString() ?? '', style: TextStyle(fontSize: 11, color: context.cs.onSurfaceVariant)),
+                      ]),
+                      Text([r['designation'], if (!staff) r['reportType']].whereType<Object>().join(' · '), style: TextStyle(fontSize: 12, color: context.cs.onSurfaceVariant)),
+                      const SizedBox(height: 8),
+                      Wrap(spacing: 6, runSpacing: 6, children: [
+                        for (final s in _attStatus.keys)
+                          ChoiceChip(
+                            visualDensity: VisualDensity.compact,
+                            label: Text(_attStatus[s]!, style: const TextStyle(fontSize: 12)),
+                            selected: _v(r, 'status') == s,
+                            selectedColor: _attColor[s]!.withValues(alpha: 0.25),
+                            onSelected: (_) => _set(r, {'status': s, 'hoursWorked': _hoursFor(s)}),
+                          ),
+                      ]),
+                      const SizedBox(height: 8),
+                      Row(children: [
+                        _field(r, 'hoursWorked', 'Hours', hint: '$std'),
+                        const SizedBox(width: 6),
+                        _field(r, 'otHours', 'OT hrs'),
+                        if (!staff && (r['reportType']?.toString() ?? '').startsWith('contract')) ...[const SizedBox(width: 6), _field(r, 'outputQty', 'Output')],
+                      ]),
+                    ]),
+                  ),
+                ),
+              ),
+          ]);
+        },
+      ),
+    );
+  }
+
+  Widget _field(Map r, String key, String label, {String? hint}) => Expanded(
+        child: TextFormField(
+          key: ValueKey('${iso(day)}-${r['employeeId']}-$key-$k-${_fmt(_v(r, key))}'),
+          initialValue: _fmt(_v(r, key)),
+          keyboardType: const TextInputType.numberWithOptions(decimal: true),
+          decoration: InputDecoration(labelText: label, hintText: hint, isDense: true, contentPadding: const EdgeInsets.symmetric(horizontal: 10, vertical: 10)),
+          onChanged: (v) => (edits[r['employeeId'] as int] ??= {})[key] = v,
+          onEditingComplete: () => setState(() {}),
+        ),
+      );
+
+  Future<void> _save() async {
+    final d = await Api.i.get('/hr/attendance/sheet', {'date': iso(day), 'group': widget.group});
+    final byId = {for (final r in (d['rows'] as List)) r['employeeId'] as int: r as Map};
+    final rows = <Map<String, dynamic>>[];
+    edits.forEach((id, e) {
+      final base = byId[id] ?? {};
+      final status = e['status'] ?? base['status'];
+      if (status == null) return;
+      rows.add({
+        'employeeId': id, 'status': status,
+        'hoursWorked': (e['hoursWorked'] ?? base['hoursWorked'])?.toString(),
+        'otHours': (e['otHours'] ?? base['otHours'])?.toString(),
+        'outputQty': (e['outputQty'] ?? base['outputQty'])?.toString(),
+      });
+    });
+    if (!mounted) return;
+    if (rows.isEmpty) { toast(context, 'Choose Present / Absent for at least one person', error: true); return; }
+    setState(() => busy = true);
+    try {
+      final r = await Api.i.post('/hr/attendance', {'date': iso(day), 'rows': rows});
+      edits.clear();
+      k++;
+      if (mounted) toast(context, 'Attendance saved for ${r['saved'] ?? rows.length}');
+    } catch (e) {
+      if (mounted) toast(context, errorText(e), error: true);
+    }
+    if (mounted) setState(() => busy = false);
+  }
+}
+
+// ───────────────────────── salary slips ─────────────────────────
+
+class _Slips extends StatefulWidget {
+  const _Slips();
+  @override
+  State<_Slips> createState() => _SlipsState();
+}
+
+class _SlipsState extends State<_Slips> {
+  DateTime month = DateTime(DateTime.now().year, DateTime.now().month - 1);
+  String cat = '';
+  Object? busy;
+
+  Future<void> _open(Map<String, dynamic> q, String name) async {
+    setState(() => busy = q['employeeId'] ?? 'all');
+    try {
+      final b = await Api.i.bytes('/hr/salary-slips/pdf', {'month': ym(month), ...q});
+      await Printing.layoutPdf(name: name, onLayout: (_) async => b);
+    } catch (e) {
+      if (mounted) toast(context, errorText(e), error: true);
+    }
+    if (mounted) setState(() => busy = null);
+  }
+
+  @override
+  Widget build(BuildContext context) => ListView(padding: const EdgeInsets.fromLTRB(16, 8, 16, 32), children: [
+        MonthBar(month: month, onChanged: (m) => setState(() => month = m)),
+        SegmentedButton<String>(
+          segments: const [ButtonSegment(value: '', label: Text('All')), ButtonSegment(value: 'OFFICE_STAFF', label: Text('Staff')), ButtonSegment(value: 'WORKER', label: Text('Workers')), ButtonSegment(value: 'CONTRACT', label: Text('Contract'))],
+          selected: {cat}, showSelectedIcon: false,
+          onSelectionChanged: (v) => setState(() => cat = v.first),
+        ),
+        const SizedBox(height: 10),
+        AsyncView(
+          reloadKey: '${ym(month)}$cat',
+          load: () => Api.i.get('/hr/salary-slips', {'month': ym(month), 'category': cat}),
+          builder: (context, d, _) {
+            final slips = (d['slips'] as List).cast<Map>();
+            final drafts = slips.where((s) => s['draft'] == true).length;
+            return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+              KpiGrid(children: [
+                KpiCard(label: 'Slips', value: num0(slips.length), icon: Icons.description_outlined),
+                KpiCard(label: 'Net pay', value: inr(slips.fold<double>(0, (a, s) => a + d0(s['net']))), icon: Icons.currency_rupee_rounded),
+              ]),
+              if (drafts > 0)
+                Padding(padding: const EdgeInsets.only(top: 8), child: Pill('$drafts draft — complete the monthly muster', color: warn, icon: Icons.warning_amber_rounded)),
+              const SizedBox(height: 10),
+              FilledButton.icon(
+                icon: busy == 'all' ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white)) : const Icon(Icons.picture_as_pdf_rounded),
+                label: Text('All ${slips.length} slips (PDF)'),
+                onPressed: slips.isEmpty || busy != null ? null : () => _open({'category': cat}, 'Salary slips ${ym(month)}'),
+              ),
+              const SizedBox(height: 10),
+              for (final s in slips)
+                Card(
+                  margin: const EdgeInsets.only(bottom: 8),
+                  child: ListTile(
+                    title: Text(s['name'].toString(), style: const TextStyle(fontWeight: FontWeight.w700)),
+                    subtitle: Text('${s['designation'] ?? ''} · ${s['category'] ?? ''}\nGross ${inr(s['gross'])} · Ded. ${inr(s['totalDeductions'])}${s['draft'] == true ? ' · DRAFT' : ''}'),
+                    isThreeLine: true,
+                    trailing: Column(mainAxisAlignment: MainAxisAlignment.center, crossAxisAlignment: CrossAxisAlignment.end, children: [
+                      Text(inr(s['net']), style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 15)),
+                      Text('net', style: TextStyle(fontSize: 11, color: context.cs.onSurfaceVariant)),
+                    ]),
+                    leading: busy == s['employeeId'] ? const SizedBox(width: 24, height: 24, child: CircularProgressIndicator(strokeWidth: 2)) : Icon(Icons.picture_as_pdf_outlined, color: s['draft'] == true ? warn : good),
+                    onTap: busy != null ? null : () => _open({'employeeId': s['employeeId']}, 'Salary slip ${s['employeeCode']} ${ym(month)}'),
+                  ),
+                ),
+            ]);
+          },
+        ),
+      ]);
 }
 
 // ───────────────────────── labour cost ─────────────────────────

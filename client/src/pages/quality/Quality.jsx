@@ -12,6 +12,7 @@ import { Badge } from '../../components/ui/Badge';
 import { Button } from '../../components/ui/Button';
 import { Field, Input, Select, Textarea, ReadValue } from '../../components/ui/Field';
 import { SearchSelect } from '../../components/ui/SearchSelect';
+import { HeatSelect } from '../../components/ui/HeatSelect';
 import { Modal, ConfirmDialog } from '../../components/ui/Modal';
 import { ErrorState, LoadingBlock, MissingData } from '../../components/ui/Feedback';
 import { DateRangePicker, useDateRange } from '../../components/ui/DateRange';
@@ -54,18 +55,13 @@ function InspectionForm({ open, onClose }) {
   const [rej, setRej] = useState([]);
   const [tried, setTried] = useState(false);
   const outside = OUTSIDE.includes(f.stage);
-  // Production of the selected item: heats to pick from; the server links the inspection to that production automatically
-  const prodQ = useQuery({ queryKey: ['production', 'entries', 'for-item', f.itemId], queryFn: () => get('/production/entries', { itemId: f.itemId, status: 'APPROVED', pageSize: 200 }), enabled: open && !!f.itemId });
-  const heats = Object.values((prodQ.data?.data || []).filter((e) => e.heat?.heatNo).reduce((acc, e) => {
-    const k = e.heat.heatNo;
-    acc[k] = acc[k] || { heatNo: k, date: e.entryDate, produced: 0, open: 0, unitWeight: e.unitWeight };
-    acc[k].produced += Number(e.qty); acc[k].open += Number(e.uninspectedQty);
-    return acc;
-  }, {}));
+  // Heats the selected item was produced in (dropdown); the server links the inspection to that production automatically
+  const heatsQ = useQuery({ queryKey: ['production', 'heats-for-item', f.itemId], queryFn: () => get('/production/heats/for-item', { itemId: f.itemId }), enabled: open && !!f.itemId, staleTime: 30_000 });
+  const heats = (heatsQ.data || []).map((h) => ({ heatNo: h.heatNo, date: h.producedOn, produced: h.produced, open: h.uninspected }));
   const match = heats.find((h) => h.heatNo === f.heatNo.trim().toUpperCase());
   const itemQ = useQuery({ queryKey: ['lookup', 'item', f.itemId], queryFn: () => get(`/lookups/items/${f.itemId}`), enabled: !!f.itemId });
   const item = itemQ.data;
-  const uw = Number(match?.unitWeight ?? item?.unitWeight) || 0;
+  const uw = Number(item?.unitWeight) || 0;
   const heat = f.heatNo;
   const rejected = rej.reduce((a, r) => a + (Number(r.qty) || 0), 0);
   const inspected = Number(f.inspectedQty) || 0;
@@ -109,12 +105,7 @@ function InspectionForm({ open, onClose }) {
             <SearchSelect source="items" value={f.itemId} invalid={tried && !f.itemId} onChange={(v) => setF({ ...f, itemId: v, heatNo: '' })} />
           </Field>
           <Field label="Heat number" className="sm:col-span-2" hint={match ? `Produced ${num(match.produced, 0)} on ${date(match.date)} · ${num(match.open, 0)} not inspected yet` : f.itemId && !outside ? `${heats.filter((h) => h.open > 0).length} heat(s) of this item awaiting inspection` : 'As stamped on the casting'}>
-            <Input value={f.heatNo} list="qc-heats" placeholder="e.g. 24L26-01" onChange={(e) => {
-              const v = e.target.value.toUpperCase();
-              const m = heats.find((h) => h.heatNo === v);
-              setF({ ...f, heatNo: v, inspectedQty: m && !outside && !f.inspectedQty ? String(m.open) : f.inspectedQty });
-            }} />
-            <datalist id="qc-heats">{heats.filter((h) => outside || h.open > 0).map((h) => <option key={h.heatNo} value={h.heatNo}>{`${date(h.date)} · ${num(h.open, 0)} to inspect`}</option>)}</datalist>
+            <HeatSelect itemId={f.itemId} value={f.heatNo} onChange={(v, h) => setF({ ...f, heatNo: v, inspectedQty: h && !outside && !f.inspectedQty && h.uninspected > 0 ? String(h.uninspected) : f.inspectedQty })} />
           </Field>
         </div>
 

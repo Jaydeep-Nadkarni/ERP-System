@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { CalendarRange } from 'lucide-react';
-import { Select } from './Field';
+import { Input, Select } from './Field';
 
 export const PRESETS = [
   { value: 'today', label: 'Today' },
@@ -30,9 +30,9 @@ export function DateRangePicker({ range, onChange, presets = PRESETS }) {
       </div>
       {range.preset === 'custom' && (
         <>
-          <input type="date" className="input h-8 w-36 text-[13px]" value={range.from} onChange={(e) => onChange({ ...range, from: e.target.value })} />
+          <Input type="date" className="h-8 w-36 text-[13px]" value={range.from} onChange={(e) => onChange({ ...range, from: e.target.value })} />
           <span className="text-xs text-slate-400">to</span>
-          <input type="date" className="input h-8 w-36 text-[13px]" value={range.to} onChange={(e) => onChange({ ...range, to: e.target.value })} />
+          <Input type="date" className="h-8 w-36 text-[13px]" value={range.to} onChange={(e) => onChange({ ...range, to: e.target.value })} />
         </>
       )}
     </div>

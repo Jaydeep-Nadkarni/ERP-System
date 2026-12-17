@@ -7,6 +7,7 @@ import '../core/format.dart';
 import '../core/theme.dart';
 import '../widgets/charts.dart';
 import '../widgets/common.dart';
+import '../widgets/heat.dart';
 
 const stages = ['PRODUCTION', 'FETTLING', 'MACHINING', 'FINAL', 'CUSTOMER_END', 'VENDOR'];
 const stageLabels = {
@@ -206,15 +207,11 @@ class _InspectionFormState extends State<InspectionForm> {
     try {
       final r = await Future.wait([
         Api.i.get('/lookups/items/${o.value}'),
-        Api.i.get('/production/entries', {'itemId': o.value, 'status': 'APPROVED', 'pageSize': 200}),
+        Api.i.get('/production/heats/for-item', {'itemId': o.value}),
       ]);
       final h = <String, Map<String, double>>{};
-      for (final e in (r[1]['data'] as List)) {
-        final no = e['heat']?['heatNo']?.toString();
-        if (no == null) continue;
-        final x = h.putIfAbsent(no, () => {'produced': 0, 'open': 0});
-        x['produced'] = x['produced']! + d0(e['qty']);
-        x['open'] = x['open']! + d0(e['uninspectedQty']);
+      for (final e in (r[1] as List)) {
+        h[e['heatNo'].toString()] = {'produced': d0(e['produced']), 'open': d0(e['uninspected'])};
       }
       if (mounted) setState(() { unitWeight = d0(r[0]['unitWeight']); heats = h; });
     } catch (e) {
@@ -245,22 +242,25 @@ class _InspectionFormState extends State<InspectionForm> {
       body: ListView(padding: const EdgeInsets.all(16), children: [
         PickerField(label: 'Item', source: 'items', value: item, onChanged: _item, icon: Icons.category_outlined),
         const SizedBox(height: 12),
-        Autocomplete<String>(
-          optionsBuilder: (v) => heats.keys.where((k) => k.toLowerCase().contains(v.text.toLowerCase())),
-          onSelected: (v) {
-            heat.text = v;
-            final o = heats[v]?['open'] ?? 0;
-            if (o > 0 && inspected.text.isEmpty) inspected.text = num0(o).replaceAll(',', '');
+        // Heat of the rejected item: dropdown of every heat this item was produced in
+        InkWell(
+          borderRadius: BorderRadius.circular(12),
+          onTap: item == null ? () => toast(context, 'Choose the item first') : () async {
+            final picked = await pickHeat(context, itemId: item!.value, current: heat.text.trim());
+            if (picked == null) return;
+            heat.text = picked['heatNo'].toString();
+            final o = d0(picked['uninspected']);
+            if (o > 0 && inspected.text.isEmpty && !['CUSTOMER_END', 'VENDOR'].contains(stage)) inspected.text = num0(o).replaceAll(',', '');
             setState(() {});
           },
-          fieldViewBuilder: (ctx, ctl, focus, submit) {
-            if (ctl.text != heat.text && !focus.hasFocus) ctl.text = heat.text;
-            return TextField(
-              controller: ctl, focusNode: focus, textCapitalization: TextCapitalization.characters,
-              decoration: InputDecoration(labelText: 'Heat number', prefixIcon: const Icon(Icons.local_fire_department_outlined), helperText: heats.isEmpty ? null : '${heats.length} heats produced for this item'),
-              onChanged: (v) { heat.text = v; setState(() {}); },
-            );
-          },
+          child: InputDecorator(
+            decoration: InputDecoration(
+              labelText: 'Heat number', prefixIcon: const Icon(Icons.local_fire_department_rounded, color: Colors.deepOrange),
+              suffixIcon: const Icon(Icons.arrow_drop_down_rounded),
+              helperText: item == null ? 'Choose the item first' : heats.isEmpty ? 'Tap to choose or type' : '${heats.length} heats produced for this item — tap to choose',
+            ),
+            child: Text(heat.text.isEmpty ? 'Choose heat' : heat.text, style: TextStyle(fontWeight: heat.text.isEmpty ? FontWeight.w400 : FontWeight.w800, color: heat.text.isEmpty ? context.cs.onSurfaceVariant : null)),
+          ),
         ),
         if (h != null)
           Padding(padding: const EdgeInsets.only(top: 6, left: 4), child: Text('Produced ${num0(h['produced'])} · ${num0(h['open'])} not inspected yet', style: const TextStyle(color: info, fontSize: 12.5, fontWeight: FontWeight.w600))),

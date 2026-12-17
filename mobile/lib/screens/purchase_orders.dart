@@ -54,10 +54,12 @@ class _PurchaseOrdersScreenState extends State<PurchaseOrdersScreen> {
                             ]),
                             Text('${r['customerName']} · ${date(r['poDate'])} · ${r['lines']} lines', style: TextStyle(fontSize: 12, color: context.cs.onSurfaceVariant)),
                             const SizedBox(height: 10),
-                            ProgressBar(value: d0(r['orderQty']) == 0 ? 0 : d0(r['dispatchedQty']) / d0(r['orderQty']), color: good),
+                            _pctBar(context, 'Production', r['producedQty'], r['orderQty'], const Color(0xFF7C3AED)),
+                            const SizedBox(height: 6),
+                            _pctBar(context, 'Dispatch', r['dispatchedQty'], r['orderQty'], good),
                             const SizedBox(height: 4),
                             Row(children: [
-                              Expanded(child: Text('Dispatched ${num0(r['dispatchedQty'])} of ${num0(r['orderQty'])}', style: const TextStyle(fontSize: 12))),
+                              Expanded(child: Text('Made ${num0(r['producedQty'])} · Sent ${num0(r['dispatchedQty'])} of ${num0(r['orderQty'])}', style: const TextStyle(fontSize: 12))),
                               Text('To make ${num0(r['pendingProductionQty'])}', style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: warn)),
                             ]),
                           ]),
@@ -86,8 +88,10 @@ class _PurchaseOrdersScreenState extends State<PurchaseOrdersScreen> {
               Text('${po['customerName']} · ${date(po['poDate'])}', style: TextStyle(color: ctx.cs.onSurfaceVariant)),
               const SizedBox(height: 10),
               InfoRow('Ordered', num0(po['orderQty'])),
-              InfoRow('Produced', num0(po['producedQty'])),
-              InfoRow('Dispatched', num0(po['dispatchedQty'])),
+              InfoRow('Produced', '${num0(po['producedQty'])}  (${_pct(po['producedQty'], po['orderQty'])})'),
+              _pctBar(ctx, 'Production', po['producedQty'], po['orderQty'], const Color(0xFF7C3AED)),
+              InfoRow('Dispatched', '${num0(po['dispatchedQty'])}  (${_pct(po['dispatchedQty'], po['orderQty'])})'),
+              _pctBar(ctx, 'Dispatch', po['dispatchedQty'], po['orderQty'], good),
               InfoRow('Pending to dispatch', num0(po['pendingCustomerQty']), bold: true),
               InfoRow('Pending to produce', num0(po['pendingProductionQty'])),
               InfoRow('Earliest committed', date(po['earliestCommitted'])),
@@ -109,6 +113,10 @@ class _PurchaseOrdersScreenState extends State<PurchaseOrdersScreen> {
                         Text('Sent ${num0(l['dispatchedQty'])}'),
                         Text('Pending ${num0(l['pendingCustomerQty'])}', style: const TextStyle(fontWeight: FontWeight.w700, color: warn)),
                       ]),
+                      const SizedBox(height: 6),
+                      _pctBar(ctx, 'Production', l['producedQty'], l['orderQty'], const Color(0xFF7C3AED)),
+                      const SizedBox(height: 4),
+                      _pctBar(ctx, 'Dispatch', l['dispatchedQty'], l['orderQty'], good),
                     ]),
                   ),
                 ),
@@ -119,3 +127,12 @@ class _PurchaseOrdersScreenState extends State<PurchaseOrdersScreen> {
     );
   }
 }
+
+String _pct(dynamic a, dynamic b) => d0(b) == 0 ? '—' : '${(d0(a) / d0(b) * 100).toStringAsFixed(0)}%';
+
+/// "Production 64%" / "Dispatch 40%" bar against the PO quantity.
+Widget _pctBar(BuildContext context, String label, dynamic done, dynamic of, Color color) => Row(children: [
+      SizedBox(width: 74, child: Text(label, style: TextStyle(fontSize: 11.5, color: context.cs.onSurfaceVariant))),
+      Expanded(child: ProgressBar(value: d0(of) == 0 ? 0 : d0(done) / d0(of), color: color, height: 7)),
+      SizedBox(width: 44, child: Text(_pct(done, of), textAlign: TextAlign.right, style: TextStyle(fontSize: 12, fontWeight: FontWeight.w800, color: color))),
+    ]);

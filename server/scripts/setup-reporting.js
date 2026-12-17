@@ -29,6 +29,9 @@ async function main() {
   const owner = (await prisma.$queryRawUnsafe('SELECT current_user AS u'))[0].u;
   console.log(`Configuring reporting roles on database "${db}" (owner ${owner})`);
 
+  // Dates are compared as UTC midnights (migration session_timezone_utc). A restored / hosted copy of the
+  // database does not carry database-level settings, so set it again here (idempotent).
+  await prisma.$executeRawUnsafe(`ALTER DATABASE "${db}" SET timezone TO 'UTC'`).catch((e) => console.warn('  ! could not set database timezone:', e.message));
   await prisma.$executeRawUnsafe('CREATE SCHEMA IF NOT EXISTS reporting');
   await prisma.$executeRawUnsafe('CREATE SCHEMA IF NOT EXISTS reporting_hr');
   // Nobody but the owner may create objects in public.

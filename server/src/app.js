@@ -1,4 +1,7 @@
 'use strict';
+const path = require('path');
+const fs = require('fs');
+const crypto = require('crypto');
 const express = require('express');
 const helmet = require('helmet');
 const cors = require('cors');
@@ -19,7 +22,12 @@ function createApp() {
   app.disable('x-powered-by');
   app.set('trust proxy', 1); // behind Nginx in production
 
-  app.use(helmet({ crossOriginResourcePolicy: { policy: 'same-site' } }));
+  const web = webApp();
+  app.use(helmet({
+    crossOriginResourcePolicy: { policy: 'same-site' },
+    // allow the small inline theme script of index.html (by hash) and blob: PDFs (salary slips)
+    contentSecurityPolicy: { directives: { 'script-src': ["'self'", ...web.scriptHashes], 'img-src': ["'self'", 'data:', 'blob:'], 'frame-src': ["'self'", 'blob:'], 'object-src': ["'self'", 'blob:'] } },
+  }));
   app.use(cors({ origin: env.corsOrigins, credentials: true }));
   app.use(compression());
   app.use(express.json({ limit: '5mb' }));
@@ -72,8 +80,26 @@ function createApp() {
   app.use('/api/v1', v1);
 
   app.use('/api', notFoundHandler);
+
+  // Built web app (client/dist) — one address for browser + mobile app when hosted
+  if (web.index) {
+    app.use(express.static(web.dir, { index: false, maxAge: '7d', setHeaders: (res, p) => { if (p.endsWith('.html')) res.setHeader('Cache-Control', 'no-cache'); } }));
+    app.get(/^\/(?!api\/|socket\.io\/).*/, (_req, res) => res.setHeader('Cache-Control', 'no-cache').type('html').send(web.index));
+  }
   app.use(errorHandler);
   return app;
+}
+
+/** Reads client/dist/index.html once; returns it with the CSP hashes of its inline scripts. */
+function webApp() {
+  const dir = env.clientDist;
+  const file = path.join(dir, 'index.html');
+  if (!fs.existsSync(file)) return { dir, index: null, scriptHashes: [] };
+  const index = fs.readFileSync(file, 'utf8');
+  const scriptHashes = [...index.matchAll(/<script(?![^>]*\bsrc=)[^>]*>([\s\S]*?)<\/script>/g)]
+    .map((m) => `'sha256-${crypto.createHash('sha256').update(m[1]).digest('base64')}'`);
+  logger.info({ dir }, 'serving web app');
+  return { dir, index, scriptHashes };
 }
 
 module.exports = { createApp };

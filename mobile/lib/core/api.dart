@@ -12,7 +12,8 @@ class Api {
   static final Api i = Api._();
 
   /// Default server: `adb reverse tcp:4000 tcp:4000` makes the PC's API reachable as localhost on the phone.
-  static const defaultServer = 'http://localhost:4000';
+  /// Build with `--dart-define=ERP_SERVER=https://your-app.onrender.com` to bake in the hosted address.
+  static const defaultServer = String.fromEnvironment('ERP_SERVER', defaultValue: 'http://localhost:4000');
   static const _tokenKey = 'erp.token';
   static const _serverKey = 'erp.server';
 
@@ -24,7 +25,9 @@ class Api {
 
   Future<void> init() async {
     final prefs = await SharedPreferences.getInstance();
-    server = prefs.getString(_serverKey) ?? defaultServer;
+    final saved = prefs.getString(_serverKey);
+    // a build with a hosted ERP_SERVER replaces an old saved localhost address
+    server = saved == null || (saved.contains('localhost') && !defaultServer.contains('localhost')) ? defaultServer : saved;
     token = await _secure.read(key: _tokenKey);
     _build();
   }
@@ -32,7 +35,7 @@ class Api {
   void _build() {
     dio = Dio(BaseOptions(
       baseUrl: '${server.replaceAll(RegExp(r'/+$'), '')}/api/v1',
-      connectTimeout: const Duration(seconds: 12),
+      connectTimeout: const Duration(seconds: 30),
       receiveTimeout: const Duration(seconds: 120),
       headers: {'Accept': 'application/json'},
     ));
@@ -51,7 +54,8 @@ class Api {
   Future<void> setServer(String url) async {
     var u = url.trim();
     if (u.isEmpty) u = defaultServer;
-    if (!u.startsWith('http')) u = 'http://$u';
+    // no scheme: plain http for this PC / LAN addresses, https for hosted ones (Render redirects http)
+    if (!u.startsWith('http')) u = RegExp(r'^(localhost|127\.|10\.|192\.168\.|172\.|100\.)').hasMatch(u) ? 'http://$u' : 'https://$u';
     server = u.replaceAll(RegExp(r'/+$'), '');
     (await SharedPreferences.getInstance()).setString(_serverKey, server);
     _build();
@@ -69,7 +73,8 @@ class Api {
   /// Checks that the server answers (used on the sign-in screen).
   Future<bool> ping() async {
     try {
-      final r = await Dio(BaseOptions(connectTimeout: const Duration(seconds: 5), receiveTimeout: const Duration(seconds: 5))).get('$server/api/health');
+      // a free hosted server may need ~1 minute to wake up after being idle
+      final r = await Dio(BaseOptions(connectTimeout: const Duration(seconds: 20), receiveTimeout: const Duration(seconds: 90))).get('$server/api/health');
       return r.statusCode == 200;
     } catch (_) {
       return false;

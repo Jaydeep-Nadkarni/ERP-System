@@ -104,6 +104,13 @@ async function checkServices() {
 }
 
 async function evaluateInfraAlerts() {
+  // Hosted database (e.g. Neon): backups / point-in-time restore are done by the provider, not local dumps
+  if (env.MANAGED_BACKUPS) await alerts.resolve('BACKUP_FAILURE:database', `Backups managed by ${env.MANAGED_BACKUPS}`);
+  else await evaluateBackupAlert();
+  await evaluateOtherInfraAlerts();
+}
+
+async function evaluateBackupAlert() {
   await syncBackupsFromDisk().catch(() => {});
   const maxAge = Number(await settings.get('infra.backupMaxAgeHours'));
   const last = await prisma.backupRecord.findFirst({ where: { status: 'SUCCESS' }, orderBy: { startedAt: 'desc' } });
@@ -114,7 +121,9 @@ async function evaluateInfraAlerts() {
       title: 'Database backup missing or failed',
       message: last ? `Last successful backup ${ageH.toFixed(1)} h ago (limit ${maxAge} h).${lastFailed && lastFailed.startedAt > last.startedAt ? ' The latest backup attempt failed.' : ''}` : 'No successful backup has been recorded. Start the backup service: docker compose --profile backup up -d' });
   } else await alerts.resolve('BACKUP_FAILURE:database', 'Recent backup found');
+}
 
+async function evaluateOtherInfraAlerts() {
   const warn = Number(await settings.get('infra.diskWarnPct'));
   const assets = await prisma.itAsset.findMany({ where: { deletedAt: null, status: 'ACTIVE', diskUsedPct: { gte: warn } } });
   const keys = [];

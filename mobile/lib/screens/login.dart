@@ -44,7 +44,7 @@ class _LoginScreenState extends State<LoginScreen> with SingleTickerProviderStat
             content: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
               TextField(controller: ctl, keyboardType: TextInputType.url, decoration: const InputDecoration(labelText: 'ERP server', hintText: 'http://192.168.0.108:4000')),
               const SizedBox(height: 10),
-              Text('• Phone connected to this PC for debugging: http://localhost:4000\n• Same Wi-Fi: http://<PC IP>:4000\n• Anywhere (Tailscale): http://<PC Tailscale IP>:4000',
+              Text('• Hosted (anywhere): https://<your-app>.onrender.com — first open after 15 idle minutes takes about a minute\n• Phone connected to this PC for debugging: http://localhost:4000\n• Same Wi-Fi: http://<PC IP>:4000',
                   style: TextStyle(fontSize: 12, color: ctx.cs.onSurfaceVariant)),
               if (ok != null) ...[
                 const SizedBox(height: 10),

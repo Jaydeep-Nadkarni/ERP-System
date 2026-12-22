@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 110"><defs><filter id="s" x="-20%" y="-20%" width="140%" height="140%"><feDropShadow dx="0" dy="2" stdDeviation="2" flood-color="#b0245f" flood-opacity=".22"/></filter></defs><g filter="url(#s)" stroke="#fff" stroke-width="7" stroke-linejoin="round" paint-order="stroke">
+<path d="M50 104 C20 84 10 60 14 42 C18 28 34 24 50 28 C66 24 82 28 86 42 C90 60 80 84 50 104 Z" fill="#ff5c8a"/>
+<path d="M50 30 C40 16 26 18 22 26 C32 26 40 30 50 34 C60 30 68 26 78 26 C74 18 60 16 50 30 Z" fill="#7fd6a4"/></g>
+<rect x="47" y="6" width="6" height="20" rx="3" fill="#5fb989"/>
+<g fill="#ffe0ea"><ellipse cx="34" cy="50" rx="2.5" ry="3.5"/><ellipse cx="50" cy="46" rx="2.5" ry="3.5"/><ellipse cx="66" cy="50" rx="2.5" ry="3.5"/><ellipse cx="28" cy="66" rx="2.5" ry="3.5"/><ellipse cx="72" cy="66" rx="2.5" ry="3.5"/><ellipse cx="40" cy="82" rx="2.5" ry="3.5"/><ellipse cx="60" cy="82" rx="2.5" ry="3.5"/></g>
+<circle cx="42" cy="62" r="3.5" fill="#4a2338"/><circle cx="58" cy="62" r="3.5" fill="#4a2338"/><path d="M45 70 Q50 74 55 70" stroke="#4a2338" stroke-width="2.2" fill="none" stroke-linecap="round"/></svg>

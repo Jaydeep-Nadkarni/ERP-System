@@ -1,0 +1,8 @@
+# HTTPS certificates are obtained and renewed automatically for ERP_DOMAIN.
+{$ERP_DOMAIN} {
+	encode zstd gzip
+	request_body {
+		max_size 64MB
+	}
+	reverse_proxy api:4000
+}

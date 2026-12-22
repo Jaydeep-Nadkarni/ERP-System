@@ -1,0 +1,100 @@
+# Mangesh Alloys ERP on a VPS. Only Caddy (80/443) is reachable from the internet.
+#   docker compose up -d --build        (run in deploy/vps; settings come from deploy/vps/.env)
+name: mangesh-erp-vps
+
+x-logging: &logging
+  driver: json-file
+  options: { max-size: "10m", max-file: "5" }
+
+services:
+  db:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    logging: *logging
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:?run setup-server.sh first}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?run setup-server.sh first}
+      POSTGRES_DB: ${POSTGRES_DB:?run setup-server.sh first}
+    # Loopback only (Docker bypasses ufw, so never publish 5432 openly). Power BI: use an SSH tunnel.
+    ports: ["127.0.0.1:5432:5432"]
+    volumes: ["pgdata:/var/lib/postgresql/data"]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U $${POSTGRES_USER} -d postgres"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  api:
+    build:
+      context: ../..
+      dockerfile: deploy/vps/Dockerfile
+    restart: unless-stopped
+    logging: *logging
+    depends_on:
+      db: { condition: service_healthy }
+    environment:
+      NODE_ENV: production
+      PORT: "4000"
+      TZ: Asia/Kolkata
+      DATABASE_URL: postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB}?schema=public
+      JWT_SECRET: ${JWT_SECRET:?run setup-server.sh first}
+      JWT_EXPIRES_IN: ${JWT_EXPIRES_IN:-12h}
+      CORS_ORIGIN: https://${ERP_DOMAIN:?set ERP_DOMAIN in .env}
+      CLIENT_DIST: /app/web
+      UPLOAD_DIR: /app/uploads
+      BACKUP_DIR: /backups
+      POWERBI_PASSWORD: ${POWERBI_PASSWORD:-}
+      POWERBI_HR_PASSWORD: ${POWERBI_HR_PASSWORD:-}
+      GROQ_API_KEY: ${GROQ_API_KEY:-}
+    volumes:
+      - uploads:/app/uploads
+      - ./backups:/backups:ro
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:4000/api/health').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"]
+      interval: 15s
+      timeout: 5s
+      start_period: 60s
+      retries: 5
+
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    logging: *logging
+    depends_on: [api]
+    environment:
+      ERP_DOMAIN: ${ERP_DOMAIN:?set ERP_DOMAIN in .env}
+    ports: ["80:80", "443:443", "443:443/udp"]
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+
+  backup:
+    image: prodrigestivill/postgres-backup-local:16-alpine
+    restart: unless-stopped
+    logging: *logging
+    depends_on:
+      db: { condition: service_healthy }
+    environment:
+      POSTGRES_HOST: db
+      POSTGRES_DB: ${POSTGRES_DB}
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      TZ: Asia/Kolkata
+      SCHEDULE: "@daily"
+      BACKUP_KEEP_DAYS: 7
+      BACKUP_KEEP_WEEKS: 4
+      BACKUP_KEEP_MONTHS: 6
+    volumes: ["./backups:/backups"]
+    # the image checks itself only every 5 minutes, which would hold up every install by that long
+    healthcheck:
+      test: ["CMD-SHELL", "curl -f http://localhost:8080/ || exit 1"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+
+volumes:
+  pgdata:
+  uploads:
+  caddy_data:
+  caddy_config:

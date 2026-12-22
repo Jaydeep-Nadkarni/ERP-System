@@ -1,0 +1,12 @@
+# Allow-list: only the application source can enter the image (never .env, workbooks, backups or uploads)
+*
+!client
+!server
+**/node_modules
+**/dist
+**/.env
+**/.env.*
+**/logs
+**/uploads
+**/*.xlsx
+**/*.dump

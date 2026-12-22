@@ -3,6 +3,7 @@ import 'package:provider/provider.dart';
 
 import '../core/api.dart';
 import '../core/auth.dart';
+import '../core/fingerprint.dart';
 import '../core/theme.dart';
 import '../widgets/common.dart';
 
@@ -53,7 +54,7 @@ class SettingsScreen extends StatelessWidget {
                 onPressed: () async {
                   final ok = await showDialog<bool>(context: context, builder: (c) => AlertDialog(
                         title: const Text('Change server?'),
-                        content: const Text('You will be signed out. Set the new address on the sign-in screen (tap “Server” at the bottom).'),
+                        content: const Text('You will be signed out. To set the new address, press and hold the logo on the sign-in screen.'),
                         actions: [TextButton(onPressed: () => Navigator.pop(c), child: const Text('Cancel')), FilledButton(onPressed: () => Navigator.pop(c, true), child: const Text('Sign out'))],
                       ));
                   if (ok == true) {
@@ -81,6 +82,7 @@ class SettingsScreen extends StatelessWidget {
               title: Text(u.fullName, style: const TextStyle(fontWeight: FontWeight.w700)),
               subtitle: Text('${u.username} · ${u.roleName}${u.departmentName != null ? ' · ${u.departmentName}' : ''}'),
             ),
+            const _FingerprintTile(),
             ListTile(
               contentPadding: EdgeInsets.zero,
               leading: const Icon(Icons.password_rounded),
@@ -102,6 +104,73 @@ class SettingsScreen extends StatelessWidget {
       ]),
     );
   }
+}
+
+/// Settings switch: turn fingerprint sign-in on (password needed once) or off for this phone.
+class _FingerprintTile extends StatefulWidget {
+  const _FingerprintTile();
+  @override
+  State<_FingerprintTile> createState() => _FingerprintTileState();
+}
+
+class _FingerprintTileState extends State<_FingerprintTile> {
+  bool busy = false;
+
+  Future<void> change(bool on) async {
+    final u = context.read<Auth>().user!;
+    String? password;
+    if (on) {
+      password = await showDialog<String>(context: context, builder: (_) => const _PasswordDialog());
+      if (password == null || !mounted) return;
+    }
+    setState(() => busy = true);
+    try {
+      if (on) {
+        await Fingerprint.i.enrol(u.username, u.fullName, password: password);
+      } else {
+        await Fingerprint.i.disable();
+      }
+      if (mounted) toast(context, on ? 'Fingerprint sign-in is on' : 'Fingerprint sign-in is off');
+    } catch (e) {
+      final m = fingerprintError(e);
+      if (mounted && m != null) toast(context, m, error: true);
+    }
+    if (mounted) setState(() => busy = false);
+  }
+
+  @override
+  Widget build(BuildContext context) => SwitchListTile(
+        contentPadding: EdgeInsets.zero,
+        secondary: const Icon(Icons.fingerprint_rounded),
+        title: const Text('Fingerprint sign-in'),
+        subtitle: const Text('Use your fingerprint instead of the password'),
+        value: Fingerprint.i.username == context.watch<Auth>().user?.username,
+        onChanged: busy ? null : change,
+      );
+}
+
+class _PasswordDialog extends StatefulWidget {
+  const _PasswordDialog();
+  @override
+  State<_PasswordDialog> createState() => _PasswordDialogState();
+}
+
+class _PasswordDialogState extends State<_PasswordDialog> {
+  final ctl = TextEditingController();
+  bool hide = true;
+  @override
+  void dispose() { ctl.dispose(); super.dispose(); }
+  void done() { if (ctl.text.isNotEmpty) Navigator.pop(context, ctl.text); }
+  @override
+  Widget build(BuildContext context) => AlertDialog(
+        title: const Text('Confirm your password'),
+        content: TextField(
+          controller: ctl, autofocus: true, obscureText: hide, onSubmitted: (_) => done(),
+          decoration: InputDecoration(labelText: 'Password', prefixIcon: const Icon(Icons.lock_outline),
+              suffixIcon: IconButton(tooltip: hide ? 'Show password' : 'Hide password', icon: Icon(hide ? Icons.visibility_outlined : Icons.visibility_off_outlined), onPressed: () => setState(() => hide = !hide))),
+        ),
+        actions: [TextButton(onPressed: () => Navigator.pop(context), child: const Text('Cancel')), FilledButton(onPressed: done, child: const Text('Continue'))],
+      );
 }
 
 class _PaletteTile extends StatelessWidget {
@@ -186,7 +255,7 @@ class _ChangePasswordScreenState extends State<ChangePasswordScreen> {
           onPressed: !strong || !match || cur.text.isEmpty || busy ? null : () async {
             setState(() { busy = true; err = null; });
             try {
-              await Api.i.post('/auth/change-password', {'currentPassword': cur.text, 'newPassword': next.text});
+              await Api.i.post('/auth/change-password', {'currentPassword': cur.text, 'newPassword': next.text, 'keepCredentialId': ?Fingerprint.i.credentialId});
               if (!context.mounted) return;
               await context.read<Auth>().refreshUser();
               if (context.mounted) {

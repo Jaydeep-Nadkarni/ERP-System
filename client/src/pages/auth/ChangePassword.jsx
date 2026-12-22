@@ -3,6 +3,7 @@ import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
 import { toast } from 'sonner';
 import { post, errorMessage } from '../../services/api';
+import { passkeyStore } from '../../services/passkey';
 import { useAuth } from '../../context/AuthContext';
 import { Button } from '../../components/ui/Button';
 import { Field, Input } from '../../components/ui/Field';
@@ -18,7 +19,7 @@ export function ChangePasswordForm({ onDone }) {
   const { register, handleSubmit, formState: { errors, isSubmitting }, reset } = useForm({ resolver: zodResolver(schema) });
   const submit = async (v) => {
     try {
-      await post('/auth/change-password', { currentPassword: v.currentPassword, newPassword: v.newPassword });
+      await post('/auth/change-password', { currentPassword: v.currentPassword, newPassword: v.newPassword, keepCredentialId: passkeyStore.get()?.id || undefined });
       toast.success('Password changed. Other sessions were signed out.');
       reset();
       await refresh();

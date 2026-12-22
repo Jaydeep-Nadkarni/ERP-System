@@ -1,6 +1,11 @@
-import 'package:flutter/foundation.dart';
+import 'package:dio/dio.dart';
+import 'package:flutter/material.dart';
 
 import 'api.dart';
+import 'fingerprint.dart';
+
+/// Lets a sign-out close every open screen, wherever it was triggered.
+final navKey = GlobalKey<NavigatorState>();
 
 class AppUser {
   final Map<String, dynamic> raw;
@@ -22,6 +27,12 @@ class Auth extends ChangeNotifier {
   AppUser? user;
   Map<String, dynamic> meta = {};
   bool restoring = true;
+
+  /// The sign-in screen may ask for the fingerprint by itself (session expired, not signed out by hand).
+  bool autoPrompt = true;
+
+  /// Offer to turn on fingerprint sign-in (after the first password sign-in on this phone).
+  bool offerFingerprint = false;
 
   Auth() {
     Api.i.onUnauthorized = () {
@@ -48,8 +59,9 @@ class Auth extends ChangeNotifier {
         user = AppUser(Map<String, dynamic>.from(await Api.i.get('/auth/me')));
         await loadMeta();
       }
-    } catch (_) {
+    } catch (e) {
       user = null;
+      if (e is DioException && e.response == null) autoPrompt = false; // no connection: wait for the user
     }
     restoring = false;
     notifyListeners();
@@ -63,8 +75,22 @@ class Auth extends ChangeNotifier {
 
   Future<void> login(String username, String password) async {
     final r = await Api.i.post('/auth/login', {'username': username.trim(), 'password': password});
+    await _accept(r);
+    final u = user!;
+    final fp = Fingerprint.i;
+    if (fp.username != u.username && !await fp.skipped(u.username) && await fp.available()) {
+      offerFingerprint = true;
+      notifyListeners();
+    }
+  }
+
+  Future<void> loginWithFingerprint() async => _accept(await Fingerprint.i.signIn());
+
+  Future<void> _accept(dynamic r) async {
     await Api.i.setToken(r['token'] as String);
     user = AppUser(Map<String, dynamic>.from(r['user']));
+    autoPrompt = true;
+    offerFingerprint = false;
     await loadMeta();
     notifyListeners();
   }
@@ -81,6 +107,9 @@ class Auth extends ChangeNotifier {
       } catch (_) {}
     }
     await Api.i.setToken(null);
+    navKey.currentState?.popUntil((r) => r.isFirst);
+    autoPrompt = local;
+    offerFingerprint = false;
     user = null;
     notifyListeners();
   }

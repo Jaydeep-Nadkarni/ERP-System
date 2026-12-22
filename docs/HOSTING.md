@@ -18,6 +18,8 @@ Files in `deploy/vps/`: ERP + PostgreSQL 16 + Caddy (automatic HTTPS) + daily ba
 
 - **Update the ERP:** the same command with only `-Server <ip>`. Data stays.
 - **Change the domain:** add the A record, then run with `-Server <ip> -Domain <new domain>`.
+  Fingerprint sign-in on the website belongs to one address, so everyone turns it on again after a change. In the phone
+  app, press and hold the logo on the sign-in screen to enter the new address (or install an app built for it).
 - **Secrets** are generated on the server in `/opt/mangesh-erp/deploy/vps/.env`. Add `GROQ_API_KEY` there for the AI assistant.
 - **Backups:** daily in `/opt/mangesh-erp/deploy/vps/backups` (7 days, 4 weeks, 6 months). They are on the same server, so
   copy them elsewhere regularly. They cover the database, not uploaded attachments (Docker volume `mangesh-erp-vps_uploads`).

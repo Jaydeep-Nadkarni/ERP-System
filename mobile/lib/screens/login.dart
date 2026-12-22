@@ -3,6 +3,7 @@ import 'package:provider/provider.dart';
 
 import '../core/api.dart';
 import '../core/auth.dart';
+import '../core/fingerprint.dart';
 import '../core/theme.dart';
 import '../widgets/common.dart';
 
@@ -15,7 +16,7 @@ class LoginScreen extends StatefulWidget {
 class _LoginScreenState extends State<LoginScreen> with SingleTickerProviderStateMixin {
   final user = TextEditingController();
   final pass = TextEditingController();
-  bool busy = false, hide = true;
+  bool busy = false, scanning = false, hide = true;
   String? error;
   late final AnimationController glow = AnimationController(vsync: this, duration: const Duration(seconds: 6))..repeat(reverse: true);
 
@@ -34,6 +35,27 @@ class _LoginScreenState extends State<LoginScreen> with SingleTickerProviderStat
     if (mounted) setState(() => busy = false);
   }
 
+  @override
+  void initState() {
+    super.initState();
+    if (Fingerprint.i.enrolled && context.read<Auth>().autoPrompt) {
+      WidgetsBinding.instance.addPostFrameCallback((_) { if (mounted) scan(); });
+    }
+  }
+
+  Future<void> scan() async {
+    if (scanning || busy) return;
+    FocusScope.of(context).unfocus();
+    setState(() { scanning = true; error = null; });
+    try {
+      await context.read<Auth>().loginWithFingerprint();
+    } catch (e) {
+      if (mounted) setState(() => error = fingerprintError(e));
+    }
+    if (mounted) setState(() => scanning = false);
+  }
+
+  /// Hidden: press and hold the logo (only needed when the ERP moves to another address).
   Future<void> serverDialog() async {
     final ctl = TextEditingController(text: Api.i.server);
     bool? ok;
@@ -42,9 +64,9 @@ class _LoginScreenState extends State<LoginScreen> with SingleTickerProviderStat
       builder: (ctx) => StatefulBuilder(builder: (ctx, set) => AlertDialog(
             title: const Text('Server address'),
             content: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
-              TextField(controller: ctl, keyboardType: TextInputType.url, decoration: const InputDecoration(labelText: 'ERP server', hintText: 'http://192.168.0.108:4000')),
+              TextField(controller: ctl, keyboardType: TextInputType.url, decoration: const InputDecoration(labelText: 'ERP server', hintText: 'https://erp.example.com')),
               const SizedBox(height: 10),
-              Text('• Hosted (anywhere): https://<your-app>.onrender.com — first open after 15 idle minutes takes about a minute\n• Phone connected to this PC for debugging: http://localhost:4000\n• Same Wi-Fi: http://<PC IP>:4000',
+              Text('Only change this if your administrator gave you a new address.',
                   style: TextStyle(fontSize: 12, color: ctx.cs.onSurfaceVariant)),
               if (ok != null) ...[
                 const SizedBox(height: 10),
@@ -86,7 +108,7 @@ class _LoginScreenState extends State<LoginScreen> with SingleTickerProviderStat
               child: ConstrainedBox(
                 constraints: const BoxConstraints(maxWidth: 420),
                 child: Column(children: [
-                  Hero(tag: 'logo', child: Image.asset('assets/images/logo-light.png', width: 230)),
+                  GestureDetector(onLongPress: serverDialog, child: Hero(tag: 'logo', child: Image.asset('assets/images/logo-light.png', width: 230))),
                   const SizedBox(height: 6),
                   Text('Manufacturing ERP', style: TextStyle(color: Colors.white.withValues(alpha: 0.7), letterSpacing: 2, fontSize: 12, fontWeight: FontWeight.w600)),
                   const SizedBox(height: 28),
@@ -99,12 +121,34 @@ class _LoginScreenState extends State<LoginScreen> with SingleTickerProviderStat
                             const Text('Sign in', style: TextStyle(fontSize: 22, fontWeight: FontWeight.w800)),
                             Text('Use your ERP username and password', style: TextStyle(color: context.cs.onSurfaceVariant, fontSize: 13)),
                             const SizedBox(height: 18),
+                            if (Fingerprint.i.enrolled) ...[
+                              OutlinedButton(
+                                onPressed: busy || scanning ? null : scan,
+                                style: OutlinedButton.styleFrom(padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12), shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16))),
+                                child: Row(children: [
+                                  Icon(Icons.fingerprint_rounded, size: 38, color: context.cs.primary),
+                                  const SizedBox(width: 12),
+                                  Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                                    Text(scanning ? 'Checking…' : 'Sign in with fingerprint', style: const TextStyle(fontWeight: FontWeight.w700)),
+                                    Text(Fingerprint.i.displayName, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 12, color: context.cs.onSurfaceVariant)),
+                                  ])),
+                                ]),
+                              ),
+                              Padding(
+                                padding: const EdgeInsets.symmetric(vertical: 14),
+                                child: Row(children: [
+                                  const Expanded(child: Divider()),
+                                  Padding(padding: const EdgeInsets.symmetric(horizontal: 10), child: Text('or use your password', style: TextStyle(fontSize: 12, color: context.cs.onSurfaceVariant))),
+                                  const Expanded(child: Divider()),
+                                ]),
+                              ),
+                            ],
                             TextField(controller: user, autofillHints: const [AutofillHints.username], textInputAction: TextInputAction.next,
                                 decoration: const InputDecoration(labelText: 'Username', prefixIcon: Icon(Icons.person_outline))),
                             const SizedBox(height: 12),
                             TextField(controller: pass, obscureText: hide, autofillHints: const [AutofillHints.password], onSubmitted: (_) => submit(),
                                 decoration: InputDecoration(labelText: 'Password', prefixIcon: const Icon(Icons.lock_outline),
-                                    suffixIcon: IconButton(icon: Icon(hide ? Icons.visibility_outlined : Icons.visibility_off_outlined), onPressed: () => setState(() => hide = !hide)))),
+                                    suffixIcon: IconButton(tooltip: hide ? 'Show password' : 'Hide password', icon: Icon(hide ? Icons.visibility_outlined : Icons.visibility_off_outlined), onPressed: () => setState(() => hide = !hide)))),
                             AnimatedSize(
                               duration: const Duration(milliseconds: 250),
                               child: error == null ? const SizedBox(height: 0) : Padding(
@@ -118,19 +162,13 @@ class _LoginScreenState extends State<LoginScreen> with SingleTickerProviderStat
                             ),
                             const SizedBox(height: 18),
                             FilledButton(
-                              onPressed: busy ? null : submit,
+                              onPressed: busy || scanning ? null : submit,
                               child: busy ? const SizedBox(width: 22, height: 22, child: CircularProgressIndicator(strokeWidth: 2.4, color: Colors.white)) : const Text('Sign in'),
                             ),
                           ]),
                         ),
                       ),
                     ),
-                  ),
-                  const SizedBox(height: 16),
-                  TextButton.icon(
-                    onPressed: serverDialog,
-                    icon: const Icon(Icons.dns_outlined, size: 16, color: Colors.white70),
-                    label: Text('Server: ${Api.i.server}', style: const TextStyle(color: Colors.white70, fontSize: 12)),
                   ),
                 ]),
               ),

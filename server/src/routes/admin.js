@@ -43,7 +43,10 @@ router.patch('/users/:id', requirePermission('admin.users'), validate(z.object({
   }
   if (before.role.code === 'SUPER_ADMIN' && req.user.roleCode !== 'SUPER_ADMIN') throw conflict('Only a Super Admin can modify a Super Admin');
   const u = await prisma.user.update({ where: { id }, data: req.body, select: userSelect });
-  if (req.body.status === 'DISABLED') await prisma.userSession.updateMany({ where: { userId: id, revokedAt: null }, data: { revokedAt: new Date() } });
+  if (req.body.status === 'DISABLED') {
+    await prisma.userSession.updateMany({ where: { userId: id, revokedAt: null }, data: { revokedAt: new Date() } });
+    await prisma.userCredential.deleteMany({ where: { userId: id } });
+  }
   invalidateUserCache(id);
   await audit(null, ctxOf(req), { action: 'UPDATE', entity: 'user', entityId: id, module: 'admin', before, after: u });
   res.json(u);
@@ -56,6 +59,7 @@ router.post('/users/:id/reset-password', requirePermission('admin.users'), valid
   if (target.role.code === 'SUPER_ADMIN' && req.user.roleCode !== 'SUPER_ADMIN') throw conflict('Only a Super Admin can reset a Super Admin password');
   await prisma.user.update({ where: { id }, data: { passwordHash: await hashPassword(req.body.password), mustChangePassword: true, passwordChangedAt: new Date() } });
   await prisma.userSession.updateMany({ where: { userId: id, revokedAt: null }, data: { revokedAt: new Date() } });
+  await prisma.userCredential.deleteMany({ where: { userId: id } }); // fingerprint sign-in must be set up again
   invalidateUserCache(id);
   await audit(null, ctxOf(req), { action: 'RESET_PASSWORD', entity: 'user', entityId: id, module: 'admin' });
   res.json({ ok: true });

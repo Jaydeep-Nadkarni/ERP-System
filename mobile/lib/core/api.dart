@@ -117,7 +117,7 @@ String errorText(Object e) {
       if (err['message'] != null) return err['message'].toString();
     }
     if (e.type == DioExceptionType.connectionTimeout || e.type == DioExceptionType.connectionError) {
-      return 'Cannot reach the server at ${Api.i.server}. Check the server address in Settings and that the ERP server is running.';
+      return 'Cannot reach the ERP. Check your internet connection and try again.';
     }
     if (e.response?.statusCode == 403) return 'You do not have permission for this.';
     return e.message ?? 'Request failed';

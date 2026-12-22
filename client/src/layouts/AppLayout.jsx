@@ -10,6 +10,7 @@ import { useTheme } from '../context/ThemeContext';
 import { useSocketStatus } from '../context/SocketContext';
 import { get, post } from '../services/api';
 import { Modal } from '../components/ui/Modal';
+import { PasskeyOffer } from '../components/ui/PasskeyOffer';
 import { SeverityBadge } from '../components/ui/Badge';
 import { EmptyState } from '../components/ui/Feedback';
 import { ago } from '../utils/format';
@@ -194,6 +195,7 @@ export function AppLayout() {
       <CommandPalette open={palette} onClose={() => setPalette(false)} />
       <ShortcutsHelp open={help} onClose={() => setHelp(false)} />
       <AiLauncher />
+      <PasskeyOffer />
       <Modal open={pwOpen || !!user?.mustChangePassword} onClose={() => !user?.mustChangePassword && setPwOpen(false)} title="Change password" size="sm" subtitle={user?.mustChangePassword ? 'Your password must be changed before continuing.' : undefined}>
         <ChangePasswordForm onDone={() => setPwOpen(false)} />
       </Modal>

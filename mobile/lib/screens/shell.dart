@@ -3,6 +3,7 @@ import 'package:provider/provider.dart';
 
 import '../core/api.dart';
 import '../core/auth.dart';
+import '../core/fingerprint.dart';
 import '../core/theme.dart';
 import '../widgets/common.dart';
 import 'ai.dart';
@@ -38,7 +39,7 @@ final modules = <Module>[
       ['analytics.view', 'production.view', 'quality.view', 'dispatch.view', 'purchase.view', 'finance.view'], () => const CompareScreen(), const Color(0xFF14B8A6)),
   Module('ai', 'AI Assistant', 'Ask about plant data', Icons.auto_awesome_rounded, [], () => const AiScreen(), const Color(0xFFA855F7)),
   Module('notifications', 'Notifications', 'Alerts for you', Icons.notifications_rounded, [], () => const NotificationsScreen(), const Color(0xFFEAB308)),
-  Module('settings', 'Settings', 'Theme, server, password', Icons.tune_rounded, [], () => const SettingsScreen(), const Color(0xFF64748B)),
+  Module('settings', 'Settings', 'Theme, fingerprint, password', Icons.tune_rounded, [], () => const SettingsScreen(), const Color(0xFF64748B)),
 ];
 
 List<Module> visibleModules(Auth a) => modules.where((m) => a.canAny(m.perms) && !(m.id == 'ai' && !a.aiEnabled)).toList();
@@ -57,11 +58,48 @@ class Shell extends StatefulWidget {
 class _ShellState extends State<Shell> {
   int index = 0;
   int unread = 0;
+  bool _offered = false;
 
   @override
   void initState() {
     super.initState();
     _unread();
+  }
+
+  /// Once, after the first password sign-in on this phone.
+  Future<void> _offerFingerprint() async {
+    final auth = context.read<Auth>();
+    final u = auth.user!;
+    auth.offerFingerprint = false;
+    final yes = await showModalBottomSheet<bool>(
+      context: context,
+      showDragHandle: true,
+      builder: (c) => SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(24, 0, 24, 24),
+          child: Column(mainAxisSize: MainAxisSize.min, children: [
+            Icon(Icons.fingerprint_rounded, size: 64, color: c.cs.primary),
+            const SizedBox(height: 12),
+            const Text('Sign in with your fingerprint next time?', textAlign: TextAlign.center, style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800)),
+            const SizedBox(height: 8),
+            Text('No password needed on this phone. Your fingerprint never leaves the phone, and you can turn this off in Settings.', textAlign: TextAlign.center, style: TextStyle(color: c.cs.onSurfaceVariant)),
+            const SizedBox(height: 20),
+            SizedBox(width: double.infinity, child: FilledButton(onPressed: () => Navigator.pop(c, true), child: const Text('Turn on'))),
+            const SizedBox(height: 6),
+            SizedBox(width: double.infinity, child: TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('Not now'))),
+          ]),
+        ),
+      ),
+    );
+    if (yes == false) await Fingerprint.i.skip(u.username);
+    if (yes != true) return;
+    try {
+      await Fingerprint.i.enrol(u.username, u.fullName);
+      if (mounted) toast(context, 'Fingerprint sign-in is on');
+    } catch (e) {
+      final m = fingerprintError(e);
+      if (mounted) toast(context, m ?? 'Not turned on. You can do it later in Settings.', error: m != null);
+    }
   }
 
   Future<void> _unread() async {
@@ -75,6 +113,10 @@ class _ShellState extends State<Shell> {
   Widget build(BuildContext context) {
     final auth = context.watch<Auth>();
     if (auth.user!.mustChangePassword) return const ChangePasswordScreen(forced: true);
+    if (auth.offerFingerprint && !_offered) {
+      _offered = true;
+      WidgetsBinding.instance.addPostFrameCallback((_) { if (mounted) _offerFingerprint(); });
+    }
     final tabs = <(String, IconData, IconData, Widget)>[
       ('Home', Icons.space_dashboard_outlined, Icons.space_dashboard_rounded, const DashboardScreen()),
       if (auth.can('production.view')) ('Production', Icons.local_fire_department_outlined, Icons.local_fire_department_rounded, const ProductionScreen(root: true)),

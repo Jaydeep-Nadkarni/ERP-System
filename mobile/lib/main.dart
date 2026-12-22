@@ -4,6 +4,7 @@ import 'package:provider/provider.dart';
 
 import 'core/api.dart';
 import 'core/auth.dart';
+import 'core/fingerprint.dart';
 import 'core/theme.dart';
 import 'screens/login.dart';
 import 'screens/shell.dart';
@@ -11,6 +12,7 @@ import 'screens/shell.dart';
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   await Api.i.init();
+  await Fingerprint.i.init();
   final settings = AppSettings();
   await settings.load();
   final auth = Auth();
@@ -34,6 +36,7 @@ class MangeshApp extends StatelessWidget {
     SystemChrome.setSystemUIOverlayStyle(dark ? SystemUiOverlayStyle.light.copyWith(statusBarColor: Colors.transparent) : SystemUiOverlayStyle.dark.copyWith(statusBarColor: Colors.transparent));
     return MaterialApp(
       title: 'Mangesh Alloys',
+      navigatorKey: navKey,
       debugShowCheckedModeBanner: false,
       themeMode: s.mode,
       theme: buildTheme(s.palette, Brightness.light),

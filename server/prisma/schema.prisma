@@ -252,6 +252,7 @@ model User {
   role                    Role                     @relation(fields: [roleId], references: [id])
   department              Department?              @relation(fields: [departmentId], references: [id])
   sessions                UserSession[]
+  credentials             UserCredential[]
   auditLogs               AuditLog[]
   notifications           Notification[]
   notificationPreferences NotificationPreference[]
@@ -274,6 +275,26 @@ model UserSession {
 
   @@index([userId])
   @@map("user_sessions")
+}
+
+/// Fingerprint / face sign-in: PASSKEY = browser (public key), DEVICE = phone app (hash of a random secret)
+model UserCredential {
+  id           Int       @id @default(autoincrement())
+  userId       Int       @map("user_id")
+  type         String    @db.VarChar(10)
+  credentialId String    @unique @map("credential_id")
+  publicKey    Bytes?    @map("public_key")
+  secretHash   String?   @map("secret_hash") @db.VarChar(64)
+  counter      BigInt    @default(0)
+  transports   String[]  @default([])
+  label        String    @db.VarChar(80)
+  createdAt    DateTime  @default(now()) @map("created_at")
+  lastUsedAt   DateTime? @map("last_used_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@map("user_credentials")
 }
 
 model AuditLog {

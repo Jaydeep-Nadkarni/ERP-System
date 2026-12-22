@@ -1,33 +1,64 @@
-import { useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Sticker, useStickers } from '../../components/ui/Stickers';
 import { Navigate, useLocation, useNavigate } from 'react-router-dom';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
-import { Factory, Lock, User } from 'lucide-react';
-import { useAuth } from '../../context/AuthContext';
+import { Factory, Fingerprint, Lock, User } from 'lucide-react';
+import { mayAutoPrompt, useAuth } from '../../context/AuthContext';
 import { errorMessage } from '../../services/api';
+import { isCancelled, passkeyAvailable, passkeyError, passkeyStore } from '../../services/passkey';
 import { Button } from '../../components/ui/Button';
 import { Checkbox, Field, Input } from '../../components/ui/Field';
 
 const schema = z.object({ username: z.string().min(1, 'Enter your username'), password: z.string().min(1, 'Enter your password'), remember: z.boolean().optional() });
 
 export default function Login() {
-  const { user, login } = useAuth();
+  const { user, loading, login, loginWithFingerprint } = useAuth();
   const navigate = useNavigate();
   const loc = useLocation();
   const cute = useStickers();
   const [error, setError] = useState('');
   const { register, handleSubmit, formState: { errors, isSubmitting } } = useForm({ resolver: zodResolver(schema), defaultValues: { remember: true } });
+  const [known, setKnown] = useState(null); // who uses fingerprint sign-in on this browser
+  const [scanning, setScanning] = useState(false);
+  const asked = useRef(false);
+
+  const land = useCallback((u) => {
+    let landing = '/';
+    try { landing = u?.preferences?.landing || JSON.parse(localStorage.getItem('erp.prefs') || '{}').landing || '/'; } catch { /* default */ }
+    navigate(loc.state?.from && loc.state.from !== '/' ? loc.state.from : landing, { replace: true });
+  }, [loc.state, navigate]);
+
+  const scan = useCallback(async (auto) => {
+    setError('');
+    setScanning(true);
+    try {
+      land(await loginWithFingerprint());
+    } catch (e) {
+      if (!(auto && isCancelled(e))) setError(passkeyError(e));
+      setKnown(passkeyStore.get());
+    }
+    setScanning(false);
+  }, [land, loginWithFingerprint]);
+
+  // Session expired on a browser with fingerprint sign-in: ask for it right away.
+  useEffect(() => {
+    if (loading || user || asked.current || !passkeyStore.get()) return;
+    asked.current = true;
+    passkeyAvailable().then((ok) => {
+      if (!ok) return;
+      setKnown(passkeyStore.get());
+      if (mayAutoPrompt() && document.hasFocus()) scan(true);
+    });
+  }, [loading, user, scan]);
+
   if (user) return <Navigate to={loc.state?.from || '/'} replace />;
 
   const onSubmit = async (v) => {
     setError('');
     try {
-      const u = await login(v.username.trim().toLowerCase(), v.password, v.remember);
-      let landing = '/';
-      try { landing = u?.preferences?.landing || JSON.parse(localStorage.getItem('erp.prefs') || '{}').landing || '/'; } catch { /* default */ }
-      navigate(loc.state?.from && loc.state.from !== '/' ? loc.state.from : landing, { replace: true });
+      land(await login(v.username.trim().toLowerCase(), v.password, v.remember));
     } catch (e) {
       setError(errorMessage(e));
     }
@@ -62,12 +93,25 @@ export default function Login() {
         <form onSubmit={handleSubmit(onSubmit)} className="w-full max-w-sm">
           <h2 className="text-2xl font-semibold tracking-tight text-slate-900 dark:text-white">Sign in</h2>
           <p className="mt-1 text-sm text-slate-500">Use the account provided by your administrator.</p>
-          <div className="mt-8 space-y-4">
+          {known && (
+            <div className="mt-6">
+              <button type="button" onClick={() => scan(false)} disabled={scanning}
+                className="flex w-full items-center gap-3 rounded-xl border border-brand-200 bg-brand-50 p-3 text-left outline-none transition hover:border-brand-400 focus-visible:ring-3 focus-visible:ring-brand-500/30 disabled:opacity-60 dark:border-brand-800 dark:bg-brand-950/50">
+                <Fingerprint className={`size-9 shrink-0 text-brand-600 dark:text-brand-400 ${scanning ? 'animate-pulse' : ''}`} />
+                <span className="min-w-0">
+                  <span className="block text-sm font-semibold text-slate-900 dark:text-white">{scanning ? 'Waiting for your fingerprint…' : 'Sign in with fingerprint'}</span>
+                  <span className="block truncate text-xs text-slate-500">{known.fullName || known.username}</span>
+                </span>
+              </button>
+              <div className="mt-5 flex items-center gap-3 text-xs text-slate-400"><span className="h-px flex-1 bg-slate-200 dark:bg-slate-700" />or use your password<span className="h-px flex-1 bg-slate-200 dark:bg-slate-700" /></div>
+            </div>
+          )}
+          <div className={`${known ? 'mt-5' : 'mt-8'} space-y-4`}>
             <Field label="Username" error={errors.username?.message} htmlFor="username">
               <div className="relative"><User className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-slate-400" /><Input id="username" autoFocus autoComplete="username" className="h-10 pl-9" invalid={!!errors.username} {...register('username')} /></div>
             </Field>
             <Field label="Password" error={errors.password?.message} htmlFor="password">
-              <div className="relative"><Lock className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-slate-400" /><Input id="password" type="password" autoComplete="current-password" className="h-10 pl-9" invalid={!!errors.password} {...register('password')} /></div>
+              <div className="relative"><Lock className="pointer-events-none absolute left-3 z-10 top-1/2 size-4 -translate-y-1/2 text-slate-400" /><Input id="password" type="password" autoComplete="current-password" className="h-10 pl-9 pr-10" invalid={!!errors.password} {...register('password')} /></div>
             </Field>
             <Checkbox label="Keep me signed in on this computer" {...register('remember')} />
             {error && <div className="rounded-lg bg-rose-50 px-3 py-2 text-sm text-rose-700 dark:bg-rose-950/50 dark:text-rose-300">{error}</div>}

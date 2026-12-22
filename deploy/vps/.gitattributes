@@ -1,0 +1,2 @@
+# These files run on Linux: always LF, also when archived from Windows
+* text=auto eol=lf

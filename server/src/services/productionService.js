@@ -17,6 +17,88 @@ const { notFound, badRequest, conflict } = require('../utils/errors');
 const { hasPermission } = require('../middleware/auth');
 const { parsePaging, paged } = require('../utils/query');
 
+// ───────────────────────────── heat numbers ─────────────────────────────
+// Company format: <day><month letter A–L><YY>-<NN>, e.g. 16L26-02 = 16 Dec 2026, heat 2 of the day.
+const MONTH_LETTERS = 'ABCDEFGHIJKL';
+function heatPrefix(d) {
+  const x = dayjs.utc(String(d instanceof Date ? d.toISOString() : d).slice(0, 10));
+  return `${x.date()}${MONTH_LETTERS[x.month()]}${x.format('YY')}`;
+}
+function heatFromSeq(d, seq) {
+  const n = String(seq ?? '').trim();
+  if (!/^\d{1,3}$/.test(n) || Number(n) < 1) throw badRequest('Heat number: enter the heat sequence of the day, e.g. 01');
+  return `${heatPrefix(d)}-${n.padStart(2, '0')}`;
+}
+
+/** Heats already poured on a date (to pick from) and the next free sequence. */
+async function heatsOfDay(dateStr) {
+  const d = dateStr || ymd(today());
+  const prefix = heatPrefix(d);
+  const rows = await prisma.$queryRaw`
+    SELECT h.id, h.heat_no, COUNT(pe.id)::int AS entries, COALESCE(SUM(pe.qty), 0)::float AS castings,
+           COALESCE(string_agg(DISTINCT i.name, ', '), '') AS items
+    FROM heats h
+    LEFT JOIN production_entries pe ON pe.heat_id = h.id AND pe.record_status = 'ACTIVE'
+    LEFT JOIN items i ON i.id = pe.item_id
+    WHERE h.heat_no LIKE ${prefix + '-%'}
+    GROUP BY h.id, h.heat_no ORDER BY h.heat_no`;
+  const seqs = rows.map((r) => Number(String(r.heat_no).split('-')[1])).filter((n) => Number.isFinite(n));
+  const next = String((seqs.length ? Math.max(...seqs) : 0) + 1).padStart(2, '0');
+  return { date: d, prefix, next, heats: rows.map((r) => ({ id: r.id, heatNo: r.heat_no, seq: String(r.heat_no).split('-')[1] || '', entries: r.entries, castings: r.castings, items: r.items })) };
+}
+
+/** Heats in which an item was produced — for the Quality heat dropdown (latest first, with what is still uninspected). */
+async function heatsForItem(itemId, search) {
+  const s = search ? `%${String(search).trim()}%` : '%';
+  const rows = await prisma.$queryRaw`
+    SELECT h.id, h.heat_no, MIN(pe.entry_date) AS produced_on, SUM(pe.qty)::float AS produced,
+           COALESCE(SUM(insp.inspected), 0)::float AS inspected, COALESCE(SUM(insp.rejected), 0)::float AS rejected
+    FROM production_entries pe
+    JOIN heats h ON h.id = pe.heat_id
+    LEFT JOIN (
+      SELECT production_entry_id, SUM(inspected_qty) FILTER (WHERE stage IN ('FINAL', 'PRODUCTION')) AS inspected, SUM(rejected_qty) AS rejected
+      FROM quality_inspections WHERE record_status = 'ACTIVE' GROUP BY production_entry_id
+    ) insp ON insp.production_entry_id = pe.id
+    WHERE pe.item_id = ${Number(itemId)} AND pe.record_status = 'ACTIVE' AND pe.status = 'APPROVED' AND h.heat_no ILIKE ${s}
+    GROUP BY h.id, h.heat_no
+    ORDER BY MIN(pe.entry_date) DESC, h.heat_no DESC
+    LIMIT 150`;
+  return rows.map((r) => ({
+    id: r.id, heatNo: r.heat_no, producedOn: r.produced_on, produced: r.produced, inspected: r.inspected, rejected: r.rejected,
+    uninspected: Math.max(r.produced - r.inspected, 0),
+  }));
+}
+
+// ───────────────────────────── PO allocation (FIFO) ─────────────────────────────
+/**
+ * Plans how `qty` castings of an item count against open customer PO lines: the OLDEST PO first
+ * (PO date, then committed date, then line), fill its pending production, then the next PO.
+ * Anything beyond all open POs is stock (not allocated). Must run inside the transaction.
+ */
+async function planFifo(tx, itemId, qty) {
+  await tx.$executeRaw`SELECT pg_advisory_xact_lock(4711, ${Number(itemId)}::int)`; // one allocation at a time per item
+  const lines = await tx.$queryRaw`
+    SELECT v.po_line_id, v.po_number, v.unit_weight, v.pending_production_qty::float AS pending
+    FROM v_po_line_progress v
+    WHERE v.item_id = ${Number(itemId)} AND v.line_state = 'ACTIVE' AND v.po_state = 'ACTIVE' AND v.pending_production_qty > 0
+    ORDER BY v.po_date ASC, v.committed_date ASC NULLS LAST, v.po_id ASC, v.line_no ASC`;
+  let left = D(qty);
+  const plan = [];
+  for (const l of lines) {
+    if (left.lte(0)) break;
+    const take = D(Math.min(Number(left), Number(l.pending)));
+    if (take.lte(0)) continue;
+    plan.push({ poLineId: l.po_line_id, poNumber: l.po_number, unitWeight: l.unit_weight, qty: take });
+    left = left.minus(take);
+  }
+  return { plan, stock: left.gt(0) ? left : D(0) };
+}
+
+async function writeAllocations(tx, entryId, plan) {
+  await tx.productionPoAllocation.deleteMany({ where: { productionEntryId: entryId } });
+  if (plan.length) await tx.productionPoAllocation.createMany({ data: plan.map((p) => ({ productionEntryId: entryId, poLineId: p.poLineId, qty: p.qty })) });
+}
+
 // ───────────────────────────── production entries ─────────────────────────────
 
 async function createEntry(ctx, body, { tx: outerTx, importBatchId } = {}) {
@@ -41,26 +123,27 @@ async function createEntry(ctx, body, { tx: outerTx, importBatchId } = {}) {
       body.boxes = Number.isInteger(poured) ? poured : null;
       body.qty = D(poured).times(item.qtyPerBox || 1);
     }
-    // PO line linked automatically: most urgent open line of the item that still needs production
-    if (!poLine && body.autoLinkPo !== false) {
-      const open = await po.openLinesForPicker({ itemId, forProduction: true });
-      if (open.length) poLine = await tx.customerPOLine.findUnique({ where: { id: open[0].id }, include: { po: true } });
-    }
     const qty = D(body.qty);
     if (qty.lte(0)) throw badRequest('Produced quantity must be greater than 0');
     const entryDate = body.entryDate || today();
+    if (body.heatSeq !== undefined && body.heatSeq !== null && body.heatSeq !== '') body.heatNo = heatFromSeq(entryDate, body.heatSeq);
     const heatId = await findOrCreateHeat(tx, { heatId: body.heatId, heatNo: body.heatNo, date: entryDate });
-    const unitWeight = poLine ? poLine.unitWeight : item.unitWeight; // snapshot (BR-60)
+    // PO: an explicitly chosen line takes the whole entry; otherwise FIFO — oldest open PO of the item first
+    const fifo = !poLine && body.autoLinkPo !== false;
+    const plan = poLine ? [{ poLineId: poLine.id, unitWeight: poLine.unitWeight, qty }] : fifo ? (await planFifo(tx, itemId, qty)).plan : [];
+    const unitWeight = plan[0]?.unitWeight ?? item.unitWeight; // snapshot (BR-60)
     const approved = !requireApproval || hasPermission(ctx.user, 'production.entry.approve');
     const e = await tx.productionEntry.create({
       data: {
-        entryNo: await nextDocNo(tx, 'PRD', entryDate), entryDate, shift: body.shift || null, heatId, itemId, poLineId: poLine?.id || null,
+        entryNo: await nextDocNo(tx, 'PRD', entryDate), entryDate, shift: body.shift || null, heatId, itemId, poLineId: plan[0]?.poLineId || null, poAllocated: true,
         machineId: body.machineId ? Number(body.machineId) : null, qty, unitWeight, weight: round(qty.times(unitWeight), 3),
         mouldingType: item.mouldingType, boxes: body.boxes ?? null, status: approved ? 'APPROVED' : 'PENDING',
         approvedById: approved ? ctx.user?.id : null, approvedAt: approved ? new Date() : null,
         remarks: body.remarks || null, importBatchId: importBatchId || null, createdById: ctx.user?.id,
       },
     });
+    await writeAllocations(tx, e.id, plan);
+    e.allocations = plan.map((p) => ({ poLineId: p.poLineId, poNumber: p.poNumber, qty: p.qty }));
     if (approved) await po.postFg(tx, { itemId, txnDate: entryDate, type: 'PRODUCTION', qty, refType: 'ProductionEntry', refId: e.id, userId: ctx.user?.id });
     await audit(tx, ctx, { action: 'CREATE', entity: 'productionEntry', entityId: e.id, module: 'production', after: e });
     return e;
@@ -68,8 +151,72 @@ async function createEntry(ctx, body, { tx: outerTx, importBatchId } = {}) {
   const e = outerTx ? await run(outerTx) : await prisma.$transaction(run);
   if (!outerTx) {
     publishChange('production', 'created', { id: e.id });
-    if (e.poLineId) publishChange('po', 'produced', { lineIds: [e.poLineId] });
+    if (e.allocations?.length) publishChange('po', 'produced', { lineIds: e.allocations.map((a) => a.poLineId) });
   }
+  return e;
+}
+
+/**
+ * Correct a production entry (date, heat, item, quantity poured, remarks). Needs a reason; before/after go to the audit trail.
+ * Finished-goods stock is adjusted by the difference and the PO allocation is redone (FIFO).
+ */
+async function updateEntry(ctx, id, body) {
+  const reason = String(body.reason || '').trim();
+  if (reason.length < 3) throw badRequest('Give a reason for the correction');
+  const e = await prisma.$transaction(async (tx) => {
+    const before = await tx.productionEntry.findUnique({ where: { id: Number(id) }, include: { inspections: { where: { recordStatus: 'ACTIVE' } }, allocations: true, heat: true } });
+    if (!before) throw notFound('Production entry');
+    if (before.recordStatus !== 'ACTIVE') throw conflict('A deleted entry cannot be edited');
+    const own = before.createdById === ctx.user?.id && before.status === 'PENDING';
+    if (!hasPermission(ctx.user, 'production.entry.edit') && !own) throw Object.assign(new Error('You can correct only your own entries that are still awaiting approval'), { status: 403, code: 'FORBIDDEN' });
+    const itemId = body.itemId ? Number(body.itemId) : before.itemId;
+    if (itemId !== before.itemId && before.inspections.length) throw conflict('This entry already has quality inspections — delete those first to change the item');
+    const item = await tx.item.findUnique({ where: { id: itemId } });
+    if (!item || item.deletedAt) throw notFound('Item');
+    const entryDate = body.entryDate ? new Date(body.entryDate) : before.entryDate;
+    let qty = D(before.qty); let boxes = before.boxes;
+    if (body.qtyPoured !== undefined && body.qtyPoured !== null && body.qtyPoured !== '') {
+      const poured = Number(body.qtyPoured);
+      if (!(poured > 0)) throw badRequest('Quantity poured must be greater than 0');
+      boxes = Number.isInteger(poured) ? poured : null;
+      qty = D(poured).times(item.qtyPerBox || 1);
+    }
+    const inspected = before.inspections.filter((i) => ['FINAL', 'PRODUCTION'].includes(i.stage)).reduce((a, i) => a.plus(i.inspectedQty), D(0));
+    if (qty.lt(inspected)) throw conflict(`${num(inspected)} castings of this entry are already inspected — the quantity cannot go below that`);
+    let heatNo = before.heat?.heatNo || null;
+    if (body.heatSeq !== undefined && body.heatSeq !== null && body.heatSeq !== '') heatNo = heatFromSeq(entryDate, body.heatSeq);
+    else if (body.heatNo) heatNo = String(body.heatNo).trim().toUpperCase();
+    const heatId = heatNo ? await findOrCreateHeat(tx, { heatNo, date: entryDate }) : before.heatId;
+    // redo the PO allocation without this entry's old share
+    await tx.productionPoAllocation.deleteMany({ where: { productionEntryId: before.id } });
+    await tx.productionEntry.update({ where: { id: before.id }, data: { poAllocated: true, poLineId: null } });
+    const { plan } = await planFifo(tx, itemId, qty);
+    const unitWeight = plan[0]?.unitWeight ?? item.unitWeight;
+    const after = await tx.productionEntry.update({
+      where: { id: before.id },
+      data: {
+        entryDate, itemId, heatId, qty, boxes, unitWeight, weight: round(qty.times(unitWeight), 3), mouldingType: item.mouldingType,
+        poLineId: plan[0]?.poLineId || null, poAllocated: true, remarks: body.remarks !== undefined ? body.remarks || null : before.remarks,
+      },
+    });
+    await writeAllocations(tx, before.id, plan);
+    if (heatId !== before.heatId && before.inspections.length) await tx.qualityInspection.updateMany({ where: { productionEntryId: before.id }, data: { heatId } });
+    if (before.status === 'APPROVED') {
+      const note = `Corrected ${before.entryNo}: ${reason}`;
+      if (itemId !== before.itemId) {
+        await po.postFg(tx, { itemId: before.itemId, txnDate: today(), type: 'REVERSAL', qty: D(before.qty).negated(), refType: 'ProductionEntry', refId: before.id, remarks: note, userId: ctx.user.id });
+        await po.postFg(tx, { itemId, txnDate: entryDate, type: 'PRODUCTION', qty, refType: 'ProductionEntry', refId: before.id, remarks: note, userId: ctx.user.id });
+      } else if (!qty.eq(before.qty)) {
+        await po.postFg(tx, { itemId, txnDate: today(), type: 'ADJUSTMENT', qty: qty.minus(before.qty), refType: 'ProductionEntry', refId: before.id, remarks: note, userId: ctx.user.id });
+      }
+    }
+    const pick = (x, h) => ({ entryDate: ymd(x.entryDate), itemId: x.itemId, heatNo: h, qty: num(x.qty), boxes: x.boxes, poLineId: x.poLineId, remarks: x.remarks });
+    await audit(tx, ctx, { action: 'UPDATE', entity: 'productionEntry', entityId: before.id, module: 'production', before: { ...pick(before, before.heat?.heatNo || null), allocations: before.allocations.map((a) => ({ poLineId: a.poLineId, qty: num(a.qty) })) }, after: { ...pick(after, heatNo), allocations: plan.map((p) => ({ poLineId: p.poLineId, qty: num(p.qty) })) }, reason });
+    return { ...after, lineIds: [...new Set([...before.allocations.map((a) => a.poLineId), ...(before.poLineId ? [before.poLineId] : []), ...plan.map((p) => p.poLineId)])] };
+  });
+  publishChange('production', 'updated', { id: e.id });
+  if (e.lineIds.length) publishChange('po', 'produced', { lineIds: e.lineIds });
+  publishChange('quality', 'updated', {});
   return e;
 }
 
@@ -140,13 +287,14 @@ async function listEntries(q) {
   if (q.from || q.to) where.entryDate = { ...(q.from ? { gte: new Date(q.from) } : {}), ...(q.to ? { lte: new Date(q.to) } : {}) };
   if (q.search) {
     const s = { contains: String(q.search), mode: 'insensitive' };
-    where.OR = [{ entryNo: s }, { item: { name: s } }, { heat: { heatNo: s } }, { poLine: { po: { poNumber: s } } }];
+    where.OR = [{ entryNo: s }, { item: { name: s } }, { heat: { heatNo: s } }, { poLine: { po: { poNumber: s } } }, { allocations: { some: { poLine: { po: { poNumber: s } } } } }];
   }
   const include = {
     item: { select: { id: true, name: true, code: true, qtyPerBox: true, rrWeight: true, customer: { select: { id: true, name: true } } } },
     heat: { select: { id: true, heatNo: true } }, machine: { select: { id: true, name: true } },
     poLine: { select: { id: true, lineNo: true, po: { select: { id: true, poNumber: true } } } },
-    inspections: { where: { recordStatus: 'ACTIVE' }, select: { inspectedQty: true, rejectedQty: true } },
+    allocations: { select: { poLineId: true, qty: true, poLine: { select: { po: { select: { id: true, poNumber: true } } } } }, orderBy: { id: 'asc' } },
+    inspections: { where: { recordStatus: 'ACTIVE' }, select: { inspectedQty: true, rejectedQty: true, stage: true } },
   };
   const [rows, total] = await prisma.$transaction([
     prisma.productionEntry.findMany({ where, include, orderBy: [{ entryDate: 'desc' }, { id: 'desc' }], skip: paging.skip, take: paging.take }),
@@ -173,9 +321,12 @@ async function listEntries(q) {
     const boxWeight2 = rr !== null ? boxWeight.plus(rr) : boxWeight;
     const poured = boxes ?? (boxQty.gt(0) ? qty.div(boxQty) : null);
     return {
-      ...r, inspectedQty: inspected, rejectedQty: rejected, goodQty: good, goodWeight: good.times(uw), uninspectedQty: qty.minus(inspected),
+      ...r, allocations: r.allocations.map((a) => ({ poLineId: a.poLineId, poId: a.poLine.po.id, poNumber: a.poLine.po.poNumber, qty: a.qty })),
+      inspectedQty: inspected, rejectedQty: rejected, goodQty: good, goodWeight: good.times(uw), uninspectedQty: qty.minus(inspected),
       sheet: {
-        poNumber: r.poLine?.po.poNumber || r.poRef || null,
+        poNumber: r.allocations.length > 1
+          ? r.allocations.map((a) => `${a.poLine.po.poNumber} (${num(a.qty)})`).join(', ')
+          : r.allocations[0]?.poLine.po.poNumber || r.poLine?.po.poNumber || r.poRef || null,
         heat: r.heat?.heatNo || (/^Opening stock/.test(r.remarks || '') ? 'stock' : null),
         qtyPoured: poured !== null ? num(poured, 3) : null,
         inHouseRej: num(rejected), customerEndRej: num(customerEndRej), totalRej: num(rejected.plus(customerEndRej)),
@@ -505,6 +656,7 @@ async function setMonthTarget(ctx, month, body) {
 module.exports = {
   targetYear, setMonthTarget,
   STAGES,
-  createEntry, decideEntry, reverseEntry, deleteEntry, listEntries, itemContext, savePlan, planDetail,
+  createEntry, updateEntry, decideEntry, reverseEntry, deleteEntry, listEntries, itemContext, savePlan, planDetail,
+  heatPrefix, heatsOfDay, heatsForItem, planFifo,
   createInspection, reverseInspection, listInspections, evaluateQualityAlerts, evaluateMaterialQualityAlerts, evaluateProductionAlerts,
 };

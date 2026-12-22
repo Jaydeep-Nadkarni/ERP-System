@@ -19,6 +19,9 @@ const schema = z.object({
   UPLOAD_DIR: z.string().default('./uploads'),
   BACKUP_DIR: z.string().default('../backups'),
   DISABLE_JOBS: z.string().optional(),
+  // Hosting (Render + Neon): serve the built web app from this server; backups handled by the DB provider
+  CLIENT_DIST: z.string().default('../client/dist'),
+  MANAGED_BACKUPS: z.string().optional(), // e.g. "neon" — the provider's point-in-time restore replaces local dumps
   // AI assistant (optional). The assistant reads data through the read-only powerbi_ro role.
   GROQ_API_KEY: z.string().optional(),
   GROQ_MODEL: z.string().default('openai/gpt-oss-20b'),
@@ -46,6 +49,7 @@ const serverRoot = path.resolve(__dirname, '../..');
 env.uploadDir = path.resolve(serverRoot, env.UPLOAD_DIR);
 env.backupDir = path.resolve(serverRoot, env.BACKUP_DIR);
 env.logDir = path.resolve(serverRoot, 'logs');
+env.clientDist = path.resolve(serverRoot, env.CLIENT_DIST);
 env.corsOrigins = env.CORS_ORIGIN.split(',').map((s) => s.trim()).filter(Boolean);
 
 env.aiEnabled = !!(env.GROQ_API_KEY && env.GROQ_API_KEY.trim());

@@ -33,14 +33,18 @@ async function saveAttendance(ctx, { date, rows }) {
   return { saved: res };
 }
 
-async function attendanceSheet(date, departmentId) {
+async function attendanceSheet(date, departmentId, group) {
   const d = toDate(date);
+  // Office staff = report type "staff"; everyone else (workers, contract) is labour
+  const groupWhere = group === 'staff' ? { reportType: 'staff' } : group === 'labour' ? { OR: [{ reportType: null }, { reportType: { not: 'staff' } }] } : {};
   const employees = await prisma.employee.findMany({
-    where: { deletedAt: null, status: 'ACTIVE', ...(departmentId ? { departmentId: Number(departmentId) } : {}) },
+    where: { deletedAt: null, status: 'ACTIVE', ...(departmentId ? { departmentId: Number(departmentId) } : {}), ...groupWhere },
     select: { id: true, employeeCode: true, name: true, designation: true, reportType: true, attendance: { where: { date: d } } },
     orderBy: { name: 'asc' },
   });
-  return employees.map((e) => ({ employeeId: e.id, employeeCode: e.employeeCode, name: e.name, designation: e.designation, reportType: e.reportType, ...(e.attendance[0] || {}), id: e.attendance[0]?.id }));
+  const rows = employees.map((e) => ({ employeeId: e.id, employeeCode: e.employeeCode, name: e.name, designation: e.designation, reportType: e.reportType, ...(e.attendance[0] || {}), id: e.attendance[0]?.id }));
+  if (!group) return rows; // older clients
+  return { date: ymd(d), group, standardHours: Number(await settings.get('hr.standardShiftHours')) || 10, rows };
 }
 
 /** Employees with their current salary structure — only for hr.salary.view (route enforces). */
@@ -207,13 +211,14 @@ async function labourCost(month) {
     let output = m?.outputQty !== null && m?.outputQty !== undefined ? num(m.outputQty) : null;
     if (output === null && attOut) { output = attOut; basis = 'attendance'; }
     const rate = s ? num(s.salaryRate, 4) : 0;
-    let basic = 0; let allowances = 0; let otAmt = 0; let transport = 0; let flag = null;
+    let basic = 0; let allowances = 0; let otAmt = 0; let transport = 0; let flag = null; let parts = { hra: 0, conveyance: 0, otherAllowance: 0 };
     if (!s) { flag = 'No salary structure'; notes.add('Some employees have no salary structure (HR → Salary structures).'); }
     else if (s.rateUnit === 'PER_MONTH') {
       if (days === null) { days = employedDays; basis = employedDays < dim ? 'part month' : 'full month'; }
       const f = dim ? days / dim : 0;
       basic = rate * f;
-      allowances = (num(s.hra || 0) + num(s.conveyance || 0) + num(s.otherAllowance || 0)) * f;
+      parts = { hra: num(s.hra || 0) * f, conveyance: num(s.conveyance || 0) * f, otherAllowance: num(s.otherAllowance || 0) * f };
+      allowances = parts.hra + parts.conveyance + parts.otherAllowance;
       if (s.otRate) otAmt = num(s.otRate) * ot;
     } else if (s.rateUnit === 'PER_DAY') {
       if (days === null) { days = +(stdDays * (employedDays / dim)).toFixed(2); basis = 'assumed'; flag = `Assumed ${days} days`; notes.add(`Daily-wage days are assumed (${stdDays}/month) where no muster or attendance is entered — enter the monthly muster for exact cost.`); }
@@ -234,7 +239,7 @@ async function labourCost(month) {
     return {
       employeeId: e.id, employeeCode: e.employeeCode, name: e.name, designation: e.designation, department: e.department?.name, category: cat, categoryLabel: CATEGORY_LABEL[cat],
       rateUnit: s?.rateUnit || null, rate, days, otHours: ot, output, basis, flag,
-      basic: r2(basic), allowances: r2(allowances), overtime: r2(otAmt), transport: r2(transport), incentive: r2(incentive), gross: r2(gross),
+      basic: r2(basic), allowances: r2(allowances), hra: r2(parts.hra), conveyance: r2(parts.conveyance), otherAllowance: r2(parts.otherAllowance), overtime: r2(otAmt), transport: r2(transport), incentive: r2(incentive), gross: r2(gross),
       employerPf: r2(pf), employerEsi: r2(esi), cost: r2(gross + pf + esi),
     };
   });

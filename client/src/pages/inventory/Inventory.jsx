@@ -87,7 +87,7 @@ function StockList() {
         <DataTable columns={StockColumns()} data={rows} loading={q.isLoading} error={q.error} onRetry={q.refetch} pageSize={50} footer
           onRowClick={(r) => navigate(`/inventory/materials/${r.id}`)}
           rowClassName={(r) => (r.status === 'OUT_OF_STOCK' || r.bookQty < 0 ? 'bg-rose-50/40 dark:bg-rose-950/10' : '')}
-          toolbar={<><Segmented value={status} onChange={setStatus} options={STATUS_FILTERS} /><span className="text-xs text-slate-500">As of</span><input type="date" className="input h-8 w-36 text-[13px]" value={asOf} max={todayIso()} onChange={(e) => setAsOf(e.target.value)} /></>}
+          toolbar={<><Segmented value={status} onChange={setStatus} options={STATUS_FILTERS} /><span className="text-xs text-slate-500">As of</span><Input type="date" className="h-8 w-36 text-[13px]" value={asOf} max={todayIso()} onChange={(e) => setAsOf(e.target.value)} /></>}
           onExport={(f) => exportUrl('/inventory/stock', params, f)} />
       </div>
       <p className="text-xs text-slate-500">Status rule: <b>Low</b> when book stock &lt; minimum; <b>Moderate</b> when below minimum × moderate factor (default 1.5); <b>Out of stock</b> at or below zero. Coverage uses the last {q.data?.windowDays || 30} days of consumption.</p>
@@ -100,7 +100,7 @@ function Statement() {
   const [to, setTo] = useState(todayIso());
   const q = useQuery({ queryKey: ['inventory', 'statement', from, to], queryFn: () => get('/inventory/statement', { from, to }), enabled: !!from && !!to });
   return (
-    <Card noPad title="Stock statement" subtitle="Equivalent of the RM STOCK sheet — opening book stock + inward − used ± adjustments = closing" actions={<div className="flex items-center gap-2"><input type="date" className="input h-8 w-36" value={from} onChange={(e) => setFrom(e.target.value)} /><span className="text-xs text-slate-400">to</span><input type="date" className="input h-8 w-36" value={to} onChange={(e) => setTo(e.target.value)} /></div>}>
+    <Card noPad title="Stock statement" subtitle="Equivalent of the RM STOCK sheet — opening book stock + inward − used ± adjustments = closing" actions={<div className="flex items-center gap-2"><Input type="date" className="h-8 w-36" value={from} onChange={(e) => setFrom(e.target.value)} /><span className="text-xs text-slate-400">to</span><Input type="date" className="h-8 w-36" value={to} onChange={(e) => setTo(e.target.value)} /></div>}>
       <DataTable data={q.data?.rows || []} loading={q.isLoading} error={q.error} pageSize={100} footer onExport={(f) => exportUrl('/inventory/statement', { from, to }, f)}
         columns={[
           { key: 'name', header: 'MATERIAL', cell: (r) => <Link to={`/inventory/materials/${r.id}`} className="font-medium hover:underline">{r.name}</Link> },

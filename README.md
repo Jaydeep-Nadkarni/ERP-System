@@ -84,6 +84,7 @@ For backups only: `docker compose --env-file server/.env --profile backup up -d`
 | [docs/DATABASE.md](docs/DATABASE.md) | schema, ledgers, views, backup & restore |
 | [docs/EXCEL_IMPORT.md](docs/EXCEL_IMPORT.md) | importing the workbook sheet by sheet |
 | [docs/POWER_BI.md](docs/POWER_BI.md) | connecting Power BI to the read-only views |
+| [docs/HOSTING.md](docs/HOSTING.md) | hosting on a VPS (Docker, HTTPS, backups) or free on Render + Neon |
 | [docs/USER_GUIDE.md](docs/USER_GUIDE.md) | day-to-day use per department |
 | [docs/IMPLEMENTATION_PLAN.md](docs/IMPLEMENTATION_PLAN.md) | phases, verification status, known limitations |
 

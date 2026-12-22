@@ -42,6 +42,7 @@ const PERMISSIONS = {
   'production.view': 'View production data',
   'production.entry.create': 'Record production entries',
   'production.entry.approve': 'Approve production entries',
+  'production.entry.edit': 'Correct production entries (audited)',
   'production.plan.manage': 'Manage production plans and targets',
   'production.reverse': 'Reverse production entries',
   // Quality

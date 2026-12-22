@@ -10,6 +10,7 @@ import { DEFAULT_PREFS, usePrefs } from '../../context/PrefsContext';
 import { useDestinations, SHORTCUTS } from '../../components/ui/CommandPalette';
 import { NAV } from '../../layouts/navigation';
 import { useAuth } from '../../context/AuthContext';
+import { FingerprintCard } from './FingerprintCard';
 
 const Row = ({ title, hint, children }) => (
   <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 py-3 last:border-0 dark:border-slate-800">
@@ -98,6 +99,8 @@ export default function Settings() {
             </Row>
           )}
         </Card>
+
+        <FingerprintCard />
 
         <Card title="Sidebar" subtitle="Pin the pages you use most; hide the ones you never open" icon={PanelLeft} noPad>
           <div className="max-h-[420px] overflow-y-auto">

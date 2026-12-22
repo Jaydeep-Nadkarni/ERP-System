@@ -1,6 +1,8 @@
 'use strict';
 const express = require('express');
 const hrSvc = require('../services/hrService');
+const slipSvc = require('../services/salarySlipService');
+const { audit } = require('../services/auditService');
 const itSvc = require('../services/itService');
 const { requirePermission, requireAnyPermission, hasPermission } = require('../middleware/auth');
 const { validate } = require('../middleware/validate');
@@ -10,7 +12,8 @@ const { exportIfRequested, ctxOf } = require('./helpers');
 
 // ───────────── HR ─────────────
 const hr = express.Router();
-hr.get('/attendance/sheet', requirePermission('hr.attendance.manage'), asyncHandler(async (req, res) => res.json(await hrSvc.attendanceSheet(req.query.date, req.query.departmentId))));
+// group = staff (office / white collar) | labour (workers + contract) — separate sheets; standard shift hours pre-filled
+hr.get('/attendance/sheet', requirePermission('hr.attendance.manage'), asyncHandler(async (req, res) => res.json(await hrSvc.attendanceSheet(req.query.date, req.query.departmentId, req.query.group))));
 hr.post('/attendance', requirePermission('hr.attendance.manage'), validate(z.object({
   date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
   rows: z.array(z.object({ employeeId: id(), status: z.enum(['PRESENT', 'ABSENT', 'HALF_DAY', 'LEAVE', 'HOLIDAY', 'WEEKLY_OFF']).nullable().optional(), hoursWorked: decOpt({ min: 0 }), otHours: decOpt({ min: 0 }), outputQty: decOpt({ min: 0 }), remarks: strOpt() })).min(1),
@@ -29,6 +32,17 @@ hr.get('/wages', requirePermission('hr.salary.view'), asyncHandler(async (req, r
   const data = await hrSvc.wageEstimate(req.query);
   if (await exportIfRequested(req, res, data.rows, { name: 'Wage estimate', title: `Wage estimate ${data.from} to ${data.to} (estimate, not payroll)` })) return;
   res.json(data);
+}));
+// salary slips (PDF, company logo) for any month — pay data, so hr.salary.view only; every generation is audited
+const slipQuery = (q) => ({
+  employeeIds: q.employeeIds ? String(q.employeeIds).split(',').map(Number).filter(Boolean) : q.employeeId ? [Number(q.employeeId)] : undefined,
+  category: ['OFFICE_STAFF', 'WORKER', 'CONTRACT'].includes(q.category) ? q.category : undefined,
+});
+hr.get('/salary-slips', requirePermission('hr.salary.view'), asyncHandler(async (req, res) => res.json(await slipSvc.slipData(req.query.month, slipQuery(req.query)))));
+hr.get('/salary-slips/pdf', requirePermission('hr.salary.view'), asyncHandler(async (req, res) => {
+  const q = slipQuery(req.query);
+  await audit(null, ctxOf(req), { action: 'EXPORT', entity: 'salarySlip', entityId: String(req.query.month), module: 'hr', after: { month: req.query.month, ...q } });
+  await slipSvc.slipsPdf(req.query.month, q, res);
 }));
 // monthly muster (what was worked — no pay data) and labour cost (pay data)
 const month = z.string().regex(/^\d{4}-\d{2}$/, 'Use YYYY-MM');

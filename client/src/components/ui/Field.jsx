@@ -1,6 +1,7 @@
-import { forwardRef } from 'react';
+import { forwardRef, useState } from 'react';
 import clsx from 'clsx';
-import { Lock, Sparkles } from 'lucide-react';
+import { Eye, EyeOff, Lock, Sparkles } from 'lucide-react';
+import { DatePicker } from './DatePicker';
 
 /** Label + control + hint/error. `auto` marks values filled from master data. */
 export function Field({ label, error, hint, required, auto, readOnly, className, children, htmlFor }) {
@@ -20,7 +21,29 @@ export function Field({ label, error, hint, required, auto, readOnly, className,
   );
 }
 
+/** Password box with an eye button to show / hide what was typed. */
+const PasswordInput = forwardRef(function PasswordInput({ className, invalid, ...rest }, ref) {
+  const [show, setShow] = useState(false);
+  const Icon = show ? EyeOff : Eye;
+  return (
+    <div className="relative">
+      <input ref={ref} {...rest} type={show ? 'text' : 'password'} className={clsx('input pr-10', invalid && 'input-invalid', className)} />
+      <button type="button" onClick={() => setShow(!show)} aria-label={show ? 'Hide password' : 'Show password'} title={show ? 'Hide password' : 'Show password'} aria-pressed={show}
+        className="absolute inset-y-0 right-0 flex w-10 items-center justify-center rounded-r-lg text-slate-400 outline-none hover:text-slate-700 focus-visible:text-brand-600 dark:hover:text-slate-200">
+        <Icon className="size-4" />
+      </button>
+    </div>
+  );
+});
+
 export const Input = forwardRef(function Input({ className, invalid, readOnly, suffix, ...rest }, ref) {
+  // Every date / month field in the app gets the calendar picker (typing still works: 16/12, t, y, ↑↓).
+  if (rest.type === 'date' || rest.type === 'month') {
+    const { type, value, onChange, min, max, disabled, required, placeholder, id, name, autoFocus, title } = rest;
+    return <DatePicker mode={type} value={value} onChange={onChange} min={min} max={max} disabled={disabled} readOnly={readOnly} required={required}
+      placeholder={placeholder} id={id} name={name} autoFocus={autoFocus} title={title} invalid={invalid} className={className} />;
+  }
+  if (rest.type === 'password') return <PasswordInput ref={ref} className={className} invalid={invalid} readOnly={readOnly} {...rest} />;
   if (suffix) {
     return (
       <div className="relative">

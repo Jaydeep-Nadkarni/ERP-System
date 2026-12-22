@@ -168,6 +168,8 @@ body {
 [data-density='compact'] main > div { padding-top: 0.75rem; padding-bottom: 0.75rem; }
 [data-density='compact'] .space-y-5 > :not(:last-child), [data-density='compact'] .space-y-4 > :not(:last-child) { margin-bottom: 0.75rem; }
 [data-density='compact'] .input { height: 2rem; }
+/* Edge adds its own eye to password boxes; ours is enough */
+input::-ms-reveal, input::-ms-clear { display: none; }
 @media print {
   aside, header, .print\:hidden { display: none !important; }
   main { overflow: visible !important; }

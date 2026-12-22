@@ -1,0 +1,274 @@
+% Quotation - Mangesh Alloys ERP
+% Compile with pdfLaTeX (e.g. on Overleaf). Needs the tfrupee package for the rupee sign (in TeX Live / MiKTeX).
+\documentclass[11pt,a4paper]{article}
+
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{lmodern}
+\usepackage[scaled=0.95]{helvet}
+\renewcommand{\familydefault}{\sfdefault}
+\usepackage[a4paper,margin=2cm,top=2.2cm,bottom=2.4cm]{geometry}
+\usepackage[table]{xcolor}
+\usepackage{tabularx,booktabs,array}
+\usepackage{enumitem}
+\usepackage{titlesec}
+\usepackage{fancyhdr}
+\usepackage{lastpage}
+\usepackage{tfrupee}
+\usepackage{needspace}
+
+% ---------- Colours ----------
+\definecolor{brand}{HTML}{5F7A1F}      % olive
+\definecolor{brandlight}{HTML}{EEF3DF}  % light olive tint
+\definecolor{muted}{HTML}{555555}
+
+% ---------- Helpers ----------
+\newcommand{\Rs}{\rupee\,}
+\newcolumntype{R}[1]{>{\raggedleft\arraybackslash}p{#1}}
+\newcolumntype{Y}{>{\raggedright\arraybackslash}X}
+\renewcommand{\arraystretch}{1.35}
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{6pt}
+
+\setlist[itemize]{leftmargin=1.4em,itemsep=2pt,topsep=2pt,label=\textcolor{brand}{\textbullet}}
+\setlist[enumerate]{leftmargin=1.8em,itemsep=2pt,topsep=2pt}
+
+\titleformat{\section}{\Large\bfseries\color{brand}}{}{0pt}{}[\vspace{-4pt}\textcolor{brand}{\rule{\linewidth}{0.8pt}}]
+\titleformat{\subsection}{\large\bfseries}{}{0pt}{}
+\titlespacing*{\section}{0pt}{16pt}{8pt}
+\titlespacing*{\subsection}{0pt}{12pt}{4pt}
+
+\pagestyle{fancy}
+\fancyhf{}
+\renewcommand{\headrulewidth}{0pt}
+\fancyfoot[L]{\small\color{muted}Quotation 26M-01 \textbullet{} Mangesh Alloys ERP}
+\fancyfoot[R]{\small\color{muted}Page \thepage\ of \pageref{LastPage}}
+
+\begin{document}
+
+% ---------- Title ----------
+{\color{brand}\fontsize{26}{30}\selectfont\bfseries QUOTATION}\\[2pt]
+{\Large\bfseries Mangesh Alloys ERP}
+
+One connected ecosystem: web ERP, Android app and Windows desktop app on one cloud server, sharing the
+same live data. Also included: custom design, system modelling, third-party connections and a website
+upgrade, with AI analysis and SEO at no extra cost.
+
+\begin{tabularx}{\linewidth}{@{}>{\bfseries}p{3.6cm}Y@{}}
+\toprule
+Quotation no. & 26M-01 \\
+From          & Jaydeep Nadkarni, Software developer \\
+To            & Mangesh Alloys \\
+Subject       & Custom ERP system: web, mobile and desktop, with AI analysis and hosting \\
+\bottomrule
+\end{tabularx}
+
+% ---------- Scope ----------
+\section{Scope of work}
+
+Every screen is built around Mangesh Alloys' own foundry process: heat numbers, boxes poured, fettling
+and machining rejections, FIFO PO allocation. It is already running on your real workbook data, so there
+is no waiting and no generic software to adapt to.
+
+\subsection{1. Web-based ERP: 15 modules}
+\begin{enumerate}
+  \item \textbf{Dashboard:} live overview of production, stock, dispatch and pending POs, updating in real time without refreshing; sections can be rearranged per user
+  \item \textbf{Master data:} items (with castings per box), customers, suppliers, raw materials and employees in one place
+  \item \textbf{Customer purchase orders:} multi-line POs with live produced, dispatched and pending quantity for every line, plus committed-date tracking
+  \item \textbf{Production:} operators enter only item, heat sequence and boxes poured; castings, the full heat number and PO linking are calculated automatically
+    \begin{itemize}
+      \item Monthly production targets with month-to-date completion
+      \item FIFO allocation: output fills the oldest open PO first, and the overflow goes to stock
+      \item Audited corrections, with a reason recorded for every change
+    \end{itemize}
+  \item \textbf{Inventory:} raw-material inward, usage and running stock ledger, with physical stock verification and approval
+  \item \textbf{Store:} issue and stock of consumables
+  \item \textbf{Purchase:} raw-material purchases with GST and freight, feeding cost analysis automatically
+  \item \textbf{Dispatch:} dispatches against PO lines, finished-goods stock, delivery status and documents
+  \item \textbf{Quality:} rejection tracking at 6 stages (production, fettling, machining, final, customer end, vendor), with root cause and corrective action required for every entry
+  \item \textbf{HR and payroll:} employees, attendance (staff and labour), monthly muster, overtime, PF and ESI, and one-click salary slip PDFs with the company logo
+  \item \textbf{Reports:} production, stock, dispatch, quality and HR reports with Excel export and print
+  \item \textbf{Analytics and finance:} revenue, expenditure, labour cost and margin, plus side-by-side comparison of any two periods with automatic findings
+  \item \textbf{Notifications:} alerts for due POs, low stock and pending approvals
+  \item \textbf{Administration and security:} users, roles and page-level permissions, and a full audit trail of who changed what and when; deleted entries are reversed and kept, never lost
+  \item \textbf{Settings and personalisation:} company settings, 5 colour themes with dark mode, and per-user font size, landing page, pinned pages and number formats
+\end{enumerate}
+
+\subsection{2. AI analysis (complimentary)}
+\begin{itemize}
+  \item \textbf{Ask in plain English}, such as ``Which POs are pending this month?'' or ``Top rejection reasons in November?'', and get the answer from your own data in seconds
+  \item \textbf{Automatic AI insights} on production, stock, dispatch and quality trends
+  \item \textbf{Verified answers:} numbers in every AI answer are checked against the database before they are shown
+  \item \textbf{Secure by role:} each user's AI can see only the data their permissions allow
+  \item \textbf{Full control:} AI can be switched off company-wide or hidden per user from Settings
+\end{itemize}
+
+\subsection{3. Hosting and server setup}
+\begin{itemize}
+  \item \textbf{Cloud deployment} with a secure https web address, accessible from office, factory or home
+  \item \textbf{Cloud PostgreSQL database} with automatic backups and point-in-time restore
+  \item \textbf{Data migration:} your existing Excel workbook (INV MASTER) imported into the ERP, with heat numbers checked and corrected
+  \item \textbf{Physical stock baseline} loaded from the 31-10-2026 stock count
+  \item \textbf{Power BI ready:} secure read-only reporting views for Power BI or Excel dashboards
+\end{itemize}
+
+\subsection{4. Mobile app (Android)}
+\begin{itemize}
+  \item \textbf{Full ERP on the phone} with the same login, permissions and live data as the web app
+  \item \textbf{Production entry from the shop floor}, with automatic heat numbers
+  \item Stock, dispatch, PO status, quality and reports on the go
+  \item \textbf{Salary slips} viewed, printed or shared as PDF from the phone
+\end{itemize}
+
+\subsection{5. Desktop app (Windows)}
+\begin{itemize}
+  \item \textbf{Installable Windows application} with a desktop shortcut, opening the ERP in its own window, no browser needed
+  \item Same live data and permissions as the web and mobile apps
+  \item Ideal for office and accounts computers
+\end{itemize}
+
+\subsection{6. Designing: UI/UX and branding}
+\begin{itemize}
+  \item \textbf{Custom interface design} in Mangesh Alloys' brand colours, taken from the company logo
+  \item \textbf{Screen layouts} designed separately for web, mobile and desktop
+  \item \textbf{Operator-friendly entry screens:} large fields and minimal typing for shop-floor use
+  \item \textbf{5 colour themes with dark mode}, switchable per device
+  \item \textbf{Responsive design} that works on phone, tablet and PC
+  \item Branded salary slips and printouts with the company logo
+\end{itemize}
+
+\subsection{7. System modelling}
+\begin{itemize}
+  \item \textbf{Study of the current process} and the existing INV MASTER workbook, sheet by sheet
+  \item \textbf{Business process mapping:} customer PO $\rightarrow$ production $\rightarrow$ quality $\rightarrow$ stock $\rightarrow$ dispatch $\rightarrow$ billing value
+  \item \textbf{Database design:} structured tables, ledgers and relationships that replace manual Excel formulas
+  \item \textbf{Business rules documentation:} heat number format, FIFO allocation, rejection stages, payroll rules
+  \item \textbf{Technical documentation:} architecture, database and hosting guides for future maintenance
+\end{itemize}
+
+\subsection{8. Ecosystem establishment and third-party connections}
+\begin{itemize}
+  \item \textbf{One connected ecosystem:} web, mobile and desktop apps on one server and database, updating in real time
+  \item \textbf{Cloud server and cloud database} set up and linked
+  \item \textbf{AI service integration} for the assistant and insights
+  \item \textbf{Power BI and Excel connection} through secure read-only reporting views
+  \item \textbf{Excel import and export} across modules
+  \item \textbf{Open API} ready for future connections, such as accounting software (quoted separately when needed)
+\end{itemize}
+
+\subsection{9. SEO optimisation for the company website (complimentary)}
+\begin{itemize}
+  \item \textbf{Keyword research} for castings, foundry and alloy searches relevant to Mangesh Alloys' customers
+  \item \textbf{On-page SEO:} page titles, descriptions, headings and image tags
+  \item \textbf{Google Search Console and Google Business Profile} set up and verified
+  \item \textbf{Sitemap, page speed and mobile optimisation}
+\end{itemize}
+
+\subsection{10. Current website upgrade}
+\begin{itemize}
+  \item \textbf{Refreshed, modern design} of the existing Mangesh Alloys website, matching the new brand look
+  \item \textbf{Mobile-friendly} on all screen sizes
+  \item \textbf{Updated pages} for products, capabilities and company profile
+  \item \textbf{Enquiry and contact form} so buyers can reach the company directly
+  \item \textbf{Staff login link} to the ERP
+  \item Content, photos and the website's domain and hosting access are to be provided by Mangesh Alloys
+\end{itemize}
+
+\Needspace{10\baselineskip}
+\subsection{11. Complimentary package: free of cost}
+\begin{tabularx}{\linewidth}{@{}YR{3cm}@{}}
+\toprule
+\rowcolor{brandlight}\textbf{Included free} & \textbf{Value (\rupee)} \\
+\midrule
+AI analysis and assistant (section 2) & 30,000 \\
+SEO optimisation for the company website (section 9) & 15,000 \\
+Priority support for 3 months after go-live: on-site visits and bug fixing & 12,000 \\
+Staff training: 2 sessions, on site or online & 5,000 \\
+User guide for operators and managers & 2,000 \\
+\midrule
+\textbf{Total value} & \textbf{64,000} \\
+\bottomrule
+\end{tabularx}
+
+% ---------- Proposed charges ----------
+\Needspace{22\baselineskip}
+\section{Proposed charges}
+\begin{tabularx}{\linewidth}{@{}p{0.7cm}YR{3.2cm}@{}}
+\toprule
+\rowcolor{brandlight}\textbf{\#} & \textbf{Item} & \textbf{Proposed charges (\rupee)} \\
+\midrule
+1  & Web-based ERP: 15 modules                           & 40,000 \\
+2  & AI analysis and assistant                           & Free \\
+3  & Cloud hosting, server setup and data migration      & 8,000 \\
+4  & Mobile app (Android)                                & 13,000 \\
+5  & Desktop app (Windows)                               & 7,000 \\
+6  & Designing: UI/UX and branding                       & 8,000 \\
+7  & System modelling                                    & 7,000 \\
+8  & Ecosystem establishment and third-party connections & 7,000 \\
+9  & SEO optimisation (company website)                  & Free \\
+10 & Current website upgrade                             & 10,000 \\
+11 & Support, training and user guide                    & Free \\
+\midrule
+\rowcolor{brandlight}
+   & \textbf{Total}                                      & \textbf{1,00,000} \\
+\bottomrule
+\end{tabularx}
+
+\small Amount payable in words: \textbf{Rupees One Lakh only}. GST will be added if applicable.\normalsize
+
+% ---------- Recurring ----------
+\Needspace{12\baselineskip}
+\section{Recurring charges (after go-live)}
+These charges start after the 3 months of free bug fixing and are not part of the \Rs1,00,000.
+
+\begin{tabularx}{\linewidth}{@{}p{4.2cm}p{4.2cm}Y@{}}
+\toprule
+\rowcolor{brandlight}\textbf{Item} & \textbf{Charge} & \textbf{What it covers} \\
+\midrule
+Annual maintenance (AMC) & \Rs4,000 per year & Bug fixes, backups, security updates, small changes, user support on phone and WhatsApp \\
+Server, database and AI usage & At actual cost, paid directly by Mangesh Alloys & Cloud server, database and AI service plans, billed in the company's own accounts \\
+New modules or major changes & Quoted separately & Features outside the scope above \\
+\bottomrule
+\end{tabularx}
+
+% ---------- Payment ----------
+\Needspace{12\baselineskip}
+\section{Payment terms and timeline}
+\begin{tabularx}{\linewidth}{@{}YYR{3.2cm}@{}}
+\toprule
+\rowcolor{brandlight}\textbf{Milestone} & \textbf{When} & \textbf{Payment} \\
+\midrule
+Order confirmation & On signing this quotation & \Rs50,000 (50\%) \\
+Go-live: web ERP, AI, hosting, mobile app and data migration & Within 1 week of confirmation & \\
+Desktop app delivered, staff training complete & Within 3 weeks of confirmation & \\
+Website upgrade and SEO live & Within 4 weeks of receiving website content and access & \\
+Final acceptance & After 2 weeks of live use & \Rs50,000 (50\%) \\
+\bottomrule
+\end{tabularx}
+
+Payment by bank transfer, UPI or cheque. AMC is billed yearly in advance.
+
+% ---------- Terms ----------
+\section{Terms and conditions}
+\begin{enumerate}
+  \item \textbf{Business rules:} payroll rates (employee PF, ESI, professional tax), contract salary rates and labour-cost settings must be confirmed in writing by Mangesh Alloys before salary slips are used for actual payments.
+  \item \textbf{Data and AI:} all ERP data belongs to Mangesh Alloys. When AI analysis is switched on, questions and the relevant data are processed by a third-party AI service. AI can be switched off at any time from Settings.
+  \item \textbf{Licence and source code:} Mangesh Alloys gets a permanent licence to use the software for its own business. The source code stays with the developer unless a source-code transfer is agreed separately.
+  \item \textbf{Accounts:} server, database and domain accounts are created in Mangesh Alloys' name where possible, with the developer given admin access for support.
+  \item \textbf{Changes in scope:} work beyond the scope of this quotation is quoted and approved before it starts.
+  \item \textbf{Free bug fixing:} covers faults in the delivered features for 3 months after go-live. It does not cover new features, data entry mistakes, or problems caused by third-party services.
+  \item \textbf{Ownership:} ownership of the software licence passes to Mangesh Alloys on full payment.
+\end{enumerate}
+
+% ---------- Acceptance ----------
+\Needspace{14\baselineskip}
+\section{Acceptance}
+Please sign and return a copy of this quotation to confirm the order.
+
+\vspace{2.2cm}
+\rule{7cm}{0.4pt}\\
+\textbf{Karan Kanguri}\\
+Managing Partner\\
+Mangesh Alloys
+
+\end{document}

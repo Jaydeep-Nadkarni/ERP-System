@@ -24,9 +24,20 @@ router.get('/entries', requirePermission('production.view'), asyncHandler(async 
   res.json(r);
 }));
 router.post('/entries', requirePermission('production.entry.create'), validate(z.object({
-  entryDate: date(), shift: strOpt(10), heatId: idOpt(), heatNo: strOpt(40), itemId: idOpt(), poLineId: idOpt(), machineId: idOpt(),
+  entryDate: date(), shift: strOpt(10), heatId: idOpt(), heatNo: strOpt(40), heatSeq: z.string().trim().regex(/^\d{1,3}$/, 'Heat sequence is a number like 01').optional().nullable(), itemId: idOpt(), poLineId: idOpt(), machineId: idOpt(),
   qty: dec({ positive: true }).optional(), qtyPoured: dec({ positive: true }).optional(), boxes: z.coerce.number().int().min(0).nullable().optional(), remarks: strOpt(),
 }).refine((b) => b.qty || b.qtyPoured, { message: 'Enter the quantity poured', path: ['qtyPoured'] })), asyncHandler(async (req, res) => res.status(201).json(await svc.createEntry(ctxOf(req), req.body))));
+// correction (audited): Production Manager / Super Admin, or the operator for their own entry still awaiting approval
+router.put('/entries/:id', requireAnyPermission('production.entry.edit', 'production.entry.create'), validate(z.object({
+  entryDate: dateOpt(), itemId: idOpt(), heatNo: strOpt(40), heatSeq: z.string().trim().regex(/^\d{1,3}$/, 'Heat sequence is a number like 01').optional().nullable(),
+  qtyPoured: dec({ positive: true }).optional(), remarks: strOpt(), reason: z.string().trim().min(3, 'Give a reason for the correction'),
+})), asyncHandler(async (req, res) => res.json(await svc.updateEntry(ctxOf(req), req.params.id, req.body))));
+// heat numbers: today's heats + next sequence; heats an item was produced in (Quality dropdown)
+router.get('/heats/day', requireAnyPermission('production.view', 'quality.view'), asyncHandler(async (req, res) => res.json(await svc.heatsOfDay(req.query.date))));
+router.get('/heats/for-item', requireAnyPermission('production.view', 'quality.view'), asyncHandler(async (req, res) => {
+  if (!req.query.itemId) return res.json([]);
+  return res.json(await svc.heatsForItem(req.query.itemId, req.query.search));
+}));
 router.delete('/entries/:id', requirePermission('production.reverse'), validate(z.object({ reason: z.string().trim().min(3) })), asyncHandler(async (req, res) => res.json(await svc.deleteEntry(ctxOf(req), req.params.id, req.body.reason))));
 router.post('/entries/:id/decision', requirePermission('production.entry.approve'), validate(z.object({ approve: z.boolean(), note: strOpt() })), asyncHandler(async (req, res) => res.json(await svc.decideEntry(ctxOf(req), req.params.id, req.body.approve, req.body.note))));
 router.post('/entries/:id/reverse', requirePermission('production.reverse'), validate(z.object({ reason: z.string().min(3) })), asyncHandler(async (req, res) => res.json(await svc.reverseEntry(ctxOf(req), req.params.id, req.body.reason))));

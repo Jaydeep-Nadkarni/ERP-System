@@ -1,0 +1,52 @@
+# Render Blueprint — Mangesh Alloys ERP (free plan). Database: Neon Postgres (see docs/HOSTING.md).
+# One web service serves the API, Socket.IO and the built web app on a single https address;
+# the mobile app points at the same address.
+services:
+  - type: web
+    name: mangesh-alloys-erp
+    runtime: node
+    plan: free
+    region: singapore
+    rootDir: .
+    buildCommand: >-
+      npm ci --prefix client --include=dev &&
+      npm run build --prefix client &&
+      npm ci --prefix server --include=dev &&
+      cd server && npx prisma generate
+    # migrations are applied on every start (free plan has no pre-deploy step); reporting roles are best-effort
+    startCommand: >-
+      cd server &&
+      npx prisma migrate deploy &&
+      (node scripts/setup-reporting.js || echo "reporting setup skipped") &&
+      node src/server.js
+    healthCheckPath: /api/health
+    autoDeploy: true
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: NODE_VERSION
+        value: "22"
+      - key: TZ
+        value: Asia/Kolkata
+      - key: DATABASE_URL            # Neon connection string (direct, not "-pooler"), ending in ?sslmode=require
+        sync: false
+      - key: JWT_SECRET
+        generateValue: true
+      - key: JWT_EXPIRES_IN
+        value: 12h
+      - key: CORS_ORIGIN             # your Render address, e.g. https://mangesh-alloys-erp.onrender.com
+        sync: false
+      - key: MANAGED_BACKUPS         # Neon point-in-time restore replaces local backup dumps
+        value: neon
+      - key: UPLOAD_DIR
+        value: ./uploads
+      - key: BACKUP_DIR
+        value: ./backups
+      - key: LOG_LEVEL
+        value: info
+      - key: POWERBI_PASSWORD        # optional — read-only reporting role (also used by the AI assistant)
+        sync: false
+      - key: POWERBI_HR_PASSWORD     # optional
+        sync: false
+      - key: GROQ_API_KEY            # optional — AI assistant
+        sync: false

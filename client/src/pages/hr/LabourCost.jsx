@@ -1,11 +1,12 @@
 import { useEffect, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import dayjs from 'dayjs';
-import { Briefcase, IndianRupee, Pencil, Plus, Save, Users } from 'lucide-react';
-import { get, post, put } from '../../services/api';
+import { toast } from 'sonner';
+import { AlertTriangle, Briefcase, Download, FileText, IndianRupee, Pencil, Plus, Printer, Save, Users } from 'lucide-react';
+import { api, get, post, put, errorMessage } from '../../services/api';
 import { useCan } from '../../context/AuthContext';
 import { useMut, exportUrl } from '../../hooks/useApi';
-import { Grid } from '../../components/ui/Layout';
+import { Grid, Segmented } from '../../components/ui/Layout';
 import { Card, StatCard } from '../../components/ui/Card';
 import { DataTable } from '../../components/data/DataTable';
 import { Badge } from '../../components/ui/Badge';
@@ -118,6 +119,7 @@ export function OfficeStaff() {
 /* ───────────────────────── monthly muster ───────────────────────── */
 export function Muster() {
   const [month, setMonth] = useState(thisMonth());
+  const [group, setGroup] = useState('');
   const q = useQuery({ queryKey: ['hr', 'muster', month], queryFn: () => get('/hr/muster', { month }) });
   const [rows, setRows] = useState([]);
   useEffect(() => { if (q.data) setRows(q.data.rows.map((r) => ({ ...r, daysWorked: r.daysWorked ?? '', otHours: r.otHours ?? '', outputQty: r.outputQty ?? '', incentive: r.incentive ?? '' }))); }, [q.data]);
@@ -130,6 +132,7 @@ export function Muster() {
   return (
     <Card noPad title="Monthly muster" subtitle="Days worked, overtime and output per person for the month. This drives the labour cost (no pay amounts here)."
       actions={<>
+        <Segmented value={group} onChange={setGroup} options={[{ value: '', label: 'Everyone' }, { value: 'labour', label: 'Labour' }, { value: 'staff', label: 'Office staff' }]} />
         <MonthPicker value={month} onChange={setMonth} />
         <Button size="sm" onClick={fillStandard}>Fill standard days</Button>
         <Button size="sm" onClick={fillFromAttendance}>Fill from attendance</Button>
@@ -140,7 +143,7 @@ export function Muster() {
           <table className="w-full text-[13px]">
             <thead><tr className="table-head"><th className="px-3 py-2">Employee</th><th className="px-2">Designation</th><th className="px-2">Category</th><th className="px-2 text-right">Days worked</th><th className="px-2 text-right">OT hrs</th><th className="px-2 text-right">Output (kg/pcs)</th><th className="px-2 text-right">Incentive ₹</th><th className="px-2">Remarks</th></tr></thead>
             <tbody>
-              {rows.map((r, i) => (
+              {rows.map((r, i) => (group === 'staff' && r.category !== 'OFFICE_STAFF') || (group === 'labour' && r.category === 'OFFICE_STAFF') ? null : (
                 <tr key={r.employeeId} className={`border-b border-slate-100 dark:border-slate-800 ${r._dirty ? 'bg-amber-50/50 dark:bg-amber-950/20' : ''}`}>
                   <td className="px-3 py-1.5"><div className="font-medium">{r.name}</div><div className="text-[11px] text-slate-400">{r.employeeCode}{r.attendance ? ` · attendance ${r.attendance.present} d` : ''}</div></td>
                   <td className="px-2">{r.designation}</td>
@@ -199,6 +202,64 @@ export function LabourCost() {
             key: k, header: h, align: 'right', cell: (r) => (k === 'cost' ? <b>{num(r[k], 0)}</b> : num(r[k], 0)), footer: (x) => num(x.reduce((a, r) => a + r[k], 0), 0),
           })),
           { key: 'basis', header: 'Basis', cell: (r) => (r.flag ? <Badge tone="warning">{r.flag}</Badge> : <span className="text-xs text-slate-500">{r.basis}</span>) },
+        ]} />
+      </Card>
+    </div>
+  );
+}
+
+/* ───────────────────────── salary slips ───────────────────────── */
+async function openSlipPdf(params, download) {
+  const r = await api.get('/hr/salary-slips/pdf', { params, responseType: 'blob' });
+  const url = URL.createObjectURL(new Blob([r.data], { type: 'application/pdf' }));
+  if (download) {
+    const a = document.createElement('a');
+    a.href = url; a.download = params.employeeId ? `Salary slip ${params.employeeId} ${params.month}.pdf` : `Salary slips ${params.month}.pdf`;
+    document.body.appendChild(a); a.click(); a.remove();
+  } else window.open(url, '_blank', 'noopener');
+  setTimeout(() => URL.revokeObjectURL(url), 60_000);
+}
+
+export function SalarySlips() {
+  const [month, setMonth] = useState(dayjs().subtract(1, 'month').format('YYYY-MM'));
+  const [category, setCategory] = useState('');
+  const [busy, setBusy] = useState(null);
+  const q = useQuery({ queryKey: ['hr', 'slips', month, category], queryFn: () => get('/hr/salary-slips', { month, category: category || undefined }) });
+  const slips = q.data?.slips || [];
+  const drafts = slips.filter((s) => s.draft).length;
+  const run = async (key, params, download) => {
+    setBusy(key);
+    try { await openSlipPdf({ month, ...params }, download); } catch (e) { toast.error(errorMessage(e)); } finally { setBusy(null); }
+  };
+  return (
+    <div className="space-y-4">
+      <Grid cols={4}>
+        <StatCard label="Slips" value={num(slips.length, 0)} icon={FileText} sub={q.data?.monthLabel} />
+        <StatCard label="Total net pay" value={inr(slips.reduce((a, s) => a + s.net, 0))} icon={IndianRupee} />
+        <StatCard label="Total gross" value={inr(slips.reduce((a, s) => a + s.gross, 0))} icon={IndianRupee} />
+        <StatCard label="Drafts" value={num(drafts, 0)} icon={AlertTriangle} tone={drafts ? 'warning' : undefined} sub={drafts ? 'muster incomplete' : 'all ready'} />
+      </Grid>
+      <Card noPad title="Salary slips" subtitle="Standard slip with company logo for any month, one A4 page per person. Figures come from salary structures + monthly muster. Slips with missing days / output are marked DRAFT."
+        actions={<>
+          <Segmented value={category} onChange={setCategory} options={[{ value: '', label: 'Everyone' }, { value: 'OFFICE_STAFF', label: 'Office staff' }, { value: 'WORKER', label: 'Workers' }, { value: 'CONTRACT', label: 'Contract' }]} />
+          <MonthPicker value={month} onChange={setMonth} />
+          <Button size="sm" icon={Download} disabled={!slips.length} loading={busy === 'all-dl'} onClick={() => run('all-dl', { category: category || undefined }, true)}>Download all</Button>
+          <Button size="sm" variant="primary" icon={Printer} disabled={!slips.length} loading={busy === 'all'} onClick={() => run('all', { category: category || undefined })}>Open all slips</Button>
+        </>}>
+        <DataTable data={slips} loading={q.isLoading} error={q.error} footer columns={[
+          { key: 'employeeCode', header: 'Code' }, { key: 'name', header: 'Employee', cell: (r) => <span className="font-medium">{r.name}</span> },
+          { key: 'designation', header: 'Designation' }, { key: 'category', header: 'Category' },
+          { key: 'daysPaid', header: 'Days paid', align: 'right', cell: (r) => (r.daysPaid ?? '—') },
+          { key: 'gross', header: 'Gross', align: 'right', cell: (r) => inr(r.gross, 2), footer: (x) => inr(x.reduce((a, r) => a + r.gross, 0)) },
+          { key: 'totalDeductions', header: 'Deductions', align: 'right', cell: (r) => inr(r.totalDeductions, 2), footer: (x) => inr(x.reduce((a, r) => a + r.totalDeductions, 0)) },
+          { key: 'net', header: 'Net pay', align: 'right', cell: (r) => <b>{inr(r.net, 2)}</b>, footer: (x) => inr(x.reduce((a, r) => a + r.net, 0)) },
+          { key: 'draft', header: 'State', cell: (r) => (r.draft ? <Badge tone="warning" title={r.flag || ''}>Draft · {r.flag || 'muster missing'}</Badge> : <Badge tone="success">Ready</Badge>) },
+          { key: 'act', header: '', sortable: false, cell: (r) => (
+            <div className="flex justify-end gap-1">
+              <Button size="xs" variant="ghost" icon={Printer} loading={busy === r.employeeId} onClick={() => run(r.employeeId, { employeeId: r.employeeId })}>Slip</Button>
+              <Button size="xs" variant="ghost" icon={Download} onClick={() => run(`dl${r.employeeId}`, { employeeId: r.employeeId }, true)} title="Download PDF" />
+            </div>
+          ) },
         ]} />
       </Card>
     </div>

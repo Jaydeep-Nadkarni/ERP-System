@@ -9,6 +9,7 @@
   -ChangePassword  asks for a new root password on the server first
   -CopyData        also copies the local database; refused if the server already holds ERP data
   -ReplaceData     with -CopyData: load the local data although the server has data (the old database is kept)
+  -AutoDeploy      turns on automatic updates: every tested push to main is installed by the server itself
   -Key             optional SSH private key file, used instead of the password
 #>
 param(
@@ -17,6 +18,8 @@ param(
   [switch]$ChangePassword,
   [switch]$CopyData,
   [switch]$ReplaceData,
+  [switch]$AutoDeploy,
+  [string]$Repository = 'Jaydeep-Nadkarni/ERP-System',
   [string]$User = 'root',
   [string]$Key,
   [string]$Container = 'mangesh-erp-db'
@@ -34,6 +37,10 @@ New-Item -ItemType Directory -Force $backups | Out-Null
 $options = ''
 if ($ChangePassword) { $options += ' --passwd' }
 if ($Domain) { $options += " --domain $Domain" }
+if ($AutoDeploy) {
+  if ($Repository -notmatch '^[A-Za-z0-9._-]+/[A-Za-z0-9._-]+$') { throw "Not a repository: $Repository" }
+  $options += " --auto-deploy $Repository"
+}
 
 Write-Host '1/3  Packing the application'
 $list = Join-Path $backups "vps-$stamp.files.txt"

@@ -1,0 +1,7 @@
+# Test runs only (ci-test.sh): no published ports, no mounted backups.
+services:
+  db:
+    ports: !reset []
+  api:
+    volumes: !override
+      - uploads:/app/uploads

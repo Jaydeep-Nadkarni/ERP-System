@@ -17,3 +17,4 @@ Thumbs.db
 *.xlsx
 *.xls
 !client/public/templates/*.xlsx
+server/VERSION

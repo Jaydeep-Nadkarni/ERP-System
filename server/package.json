@@ -19,7 +19,7 @@
     "db:seed": "node prisma/seed.js",
     "db:reset": "dotenv -e .env -- prisma migrate reset --force --skip-seed && npm run db:reporting && npm run db:seed",
     "setup": "npm run db:migrate && npm run db:reporting && npm run db:seed",
-    "test": "node --test test/"
+    "test": "bash ../deploy/vps/ci-test.sh"
   },
   "dependencies": {
     "@prisma/client": "^6.19.0",

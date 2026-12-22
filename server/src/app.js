@@ -17,6 +17,11 @@ const { jsonSerializer } = require('./utils/serialize');
 const { hr, it } = require('./routes/hrIt');
 const { alertRouter, notificationRouter } = require('./routes/alerts');
 
+/** Installed version (commit), written by the release pipeline; "manual" when installed from a PC. */
+function installedVersion() {
+  try { return fs.readFileSync(path.resolve(__dirname, '../VERSION'), 'utf8').trim().slice(0, 7) || 'manual'; } catch { return 'manual'; }
+}
+
 function createApp() {
   const app = express();
   app.disable('x-powered-by');
@@ -40,10 +45,11 @@ function createApp() {
   app.use('/api', rateLimit({ windowMs: 60 * 1000, limit: 600, standardHeaders: 'draft-7', legacyHeaders: false }));
   app.use(jsonSerializer);
 
+  const build = installedVersion();
   app.get('/api/health', async (_req, res) => {
     try {
       await prisma.$queryRaw`SELECT 1`;
-      res.json({ status: 'ok', db: 'up', time: new Date().toISOString(), environment: env.NODE_ENV });
+      res.json({ status: 'ok', db: 'up', time: new Date().toISOString(), environment: env.NODE_ENV, build });
     } catch {
       res.status(503).json({ status: 'degraded', db: 'down' });
     }

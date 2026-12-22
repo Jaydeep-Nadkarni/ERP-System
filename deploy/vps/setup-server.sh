@@ -19,7 +19,9 @@ docker compose version >/dev/null 2>&1 || apt-get install -yq docker-compose-v2
 systemctl enable --now docker fail2ban
 
 echo "== Firewall: SSH, HTTP, HTTPS only"
-for p in $(sshd -T | awk '$1=="port"{print $2}'); do ufw allow "$p/tcp"; done
+mkdir -p /run/sshd # sshd -T needs it when SSH is socket-activated
+ufw allow 22/tcp   # always, so the firewall can never lock SSH out
+for p in $(sshd -T 2>/dev/null | awk '$1=="port"{print $2}'); do ufw allow "$p/tcp"; done
 ufw allow 80/tcp
 ufw allow 443/tcp
 ufw allow 443/udp
@@ -46,7 +48,7 @@ if [ -s /root/.ssh/authorized_keys ]; then
     echo "WARNING: SSH settings not changed (sshd -t failed)"
   fi
 else
-  echo "WARNING: no SSH key installed, so password login stays on. Add a key and run this again."
+  echo "No SSH key installed: password login stays on (fail2ban blocks repeated guesses). Use a long random password."
 fi
 
 if [ ! -f .env ]; then

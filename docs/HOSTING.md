@@ -1,4 +1,32 @@
-# Free hosting — Render + Neon
+# Hosting
+
+Two options: **your own VPS** (recommended: always on, attachments kept, data on a server you control) or the free
+Render + Neon setup further below.
+
+## Option A: VPS (Ubuntu 24.04 / 26.04, Docker)
+
+Files in `deploy/vps/`: ERP + PostgreSQL 16 + Caddy (automatic HTTPS) + daily backups. Only ports 22, 80 and 443 are open.
+
+1. Point a domain at the server (A record). Without one, `<ip-with-dashes>.sslip.io` works for a start.
+2. With the local database running, from this PC (you type the server password; it is not stored):
+
+   ```powershell
+   powershell -ExecutionPolicy Bypass -File deploy\vps\deploy.ps1 -Server <ip> -Domain <domain> -ChangePassword -CopyData
+   ```
+
+3. Open `https://<domain>`, sign in and change the `admin` password. Enter new data only there from now on.
+
+- **Update the ERP:** the same command with only `-Server <ip>`. Data stays.
+- **Change the domain:** add the A record, then run with `-Server <ip> -Domain <new domain>`.
+- **Secrets** are generated on the server in `/opt/mangesh-erp/deploy/vps/.env`. Add `GROQ_API_KEY` there for the AI assistant.
+- **Backups:** daily in `/opt/mangesh-erp/deploy/vps/backups` (7 days, 4 weeks, 6 months). They are on the same server, so
+  copy them elsewhere regularly. They cover the database, not uploaded attachments (Docker volume `mangesh-erp-vps_uploads`).
+- **Power BI:** PostgreSQL is not open to the internet. Use an SSH tunnel: `ssh -L 5433:127.0.0.1:5432 root@<ip>`, then connect to `localhost:5433`.
+- **Restoring over existing data** needs `-ReplaceData`; the previous database is kept as `mangesh_erp_old_<time>`.
+
+---
+
+# Option B: Free hosting on Render + Neon
 
 One always-reachable https address for the web app **and** the mobile app, with this PC switched off.
 

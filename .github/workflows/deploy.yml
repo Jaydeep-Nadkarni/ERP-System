@@ -1,0 +1,41 @@
+# Every push to Jaydeep or main (and every pull request) is built and tested.
+# When main passes, the tested code is published to the "production" branch. The server looks at that branch
+# every minute and installs it (deploy/vps/autodeploy.sh). GitHub has no access to the server and no secrets.
+name: Test and deploy
+
+on:
+  push:
+    branches: [main, Jaydeep]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: erp-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+      - name: Build the real server image and test it against a demo database
+        run: bash deploy/vps/ci-test.sh
+
+  release:
+    needs: test
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+      - name: Publish the tested code to the production branch
+        run: bash deploy/vps/publish-release.sh

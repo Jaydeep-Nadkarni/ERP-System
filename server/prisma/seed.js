@@ -311,7 +311,7 @@ async function main() {
         const rejQty = Math.min(qty, Math.round(qty * rejPct));
         const rejections = [];
         let left = rejQty;
-        while (left > 0) { const q = Math.min(left, Math.max(1, Math.round(rejQty * between(0.4, 1)))); const df = pickDefect(); rejections.push({ defectId: df.id, qty: q, reason: `${df.name} observed at fettling`, rootCause: ROOT[df.code] }); left -= q; }
+        while (left > 0) { const q = Math.min(left, Math.max(1, Math.round(rejQty * between(0.4, 1)))); const df = pickDefect(); rejections.push({ defectId: df.id, qty: q, reason: `${df.name} observed at fettling`, rootCause: ROOT[df.code], correctiveAction: 'Process parameters checked and operator briefed (demo)' }); left -= q; }
         const inspDate = day.add(rand() < 0.6 ? 0 : 1, 'day');
         if (!inspDate.isAfter(TODAY)) await production.createInspection(qaCtx, { inspectionDate: inspDate.toDate(), productionEntryId: e.id, inspectedQty: qty, rejections, stage: 'FINAL' });
       }

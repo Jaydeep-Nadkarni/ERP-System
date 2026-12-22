@@ -17,6 +17,8 @@ RUN npx prisma generate
 COPY server/src ./src
 COPY server/scripts ./scripts
 COPY server/assets ./assets
+# version note of the release pipeline (missing when installed from a PC)
+COPY server/package.json server/VERSION* ./
 COPY --from=web /web/dist ./web
 RUN mkdir -p uploads logs && chown -R node:node uploads logs
 USER node

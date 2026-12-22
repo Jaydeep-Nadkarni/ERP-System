@@ -16,7 +16,7 @@ Files in `deploy/vps/`: ERP + PostgreSQL 16 + Caddy (automatic HTTPS) + daily ba
 
 3. Open `https://<domain>`, sign in and change the `admin` password. Enter new data only there from now on.
 
-- **Update the ERP:** the same command with only `-Server <ip>`. Data stays.
+- **Update the ERP:** merge into `main` (see *Automatic updates*), or run the same command with only `-Server <ip>`. Data stays.
 - **Change the domain:** add the A record, then run with `-Server <ip> -Domain <new domain>`.
   Fingerprint sign-in on the website belongs to one address, so everyone turns it on again after a change. In the phone
   app, press and hold the logo on the sign-in screen to enter the new address (or install an app built for it).
@@ -25,6 +25,32 @@ Files in `deploy/vps/`: ERP + PostgreSQL 16 + Caddy (automatic HTTPS) + daily ba
   copy them elsewhere regularly. They cover the database, not uploaded attachments (Docker volume `mangesh-erp-vps_uploads`).
 - **Power BI:** PostgreSQL is not open to the internet. Use an SSH tunnel: `ssh -L 5433:127.0.0.1:5432 root@<ip>`, then connect to `localhost:5433`.
 - **Restoring over existing data** needs `-ReplaceData`; the previous database is kept as `mangesh_erp_old_<time>`.
+
+### Automatic updates (CI/CD)
+
+1. Every push to `Jaydeep` or `main` is built and tested by GitHub (`.github/workflows/deploy.yml`, demo data only).
+2. When `main` passes, GitHub publishes the tested code to the branch `production`. Never edit that branch by hand.
+3. The server looks at `production` every minute, builds the new version while the ERP keeps running, copies the
+   database to `/opt/mangesh-erp/deploy-dumps` (last 10), switches and checks that the ERP answers. If it does not, the
+   previous version is started again.
+
+So: push to `Jaydeep` = test only. Merge `Jaydeep` into `main` = live after the tests. GitHub holds no server password.
+
+Turn it on once, after the workflow is on `main`:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File deploy\vps\deploy.ps1 -Server <ip> -AutoDeploy
+```
+
+- **Private repository:** the command prints a read-only key. Add it on GitHub (repository -> Settings -> Deploy keys,
+  without write access) **before** making the repository private, then run the command again.
+- **Which version is live:** `https://<domain>/api/health` shows `build` (commit, or `manual` when installed from a PC).
+- **On the server:** log `journalctl -u mangesh-erp-deploy`, try a failed version again
+  `bash /opt/mangesh-erp/deploy/vps/autodeploy.sh --retry`, turn off `systemctl disable --now mangesh-erp-deploy.timer`.
+- Going back restores the program, not the database: a migration that already ran stays. Keep migrations additive.
+- A version installed from a PC stays until the next release of `main` replaces it, so merge those changes too.
+- The phone app is not part of this. Build and install it separately.
+- The same test on this PC (Docker running): `bash deploy/vps/ci-test.sh`.
 
 ---
 
